@@ -119,6 +119,19 @@ Claim -> Claim contradiction/support relationships
 
 No agent may implement GraphRAG in Step 1. Future GraphRAG work may only consume already validated graph-shaped data.
 
+### Evaluation and QA
+
+Evaluation is responsible for sampling real persisted records, checking evidence-backed behavior, storing automated/manual/hybrid evaluation results, and surfacing QA findings. It must not fabricate samples, citations, graph paths, confidence, signal, or source policy outcomes.
+
+Evaluation checks must preserve the core system rules:
+
+- Mentions/context are not support.
+- Secondary reports are not primary evidence.
+- Community/forum/social sources can generate signals but cannot directly confirm facts.
+- Confidence Score and Signal Score remain separate.
+- Ask AI answers must cite retrieved claims/evidence/sources/graph paths or state insufficient evidence.
+- EvidenceGaps and contradictions remain visible.
+
 ## Strict Dependency Order
 
 1. Architecture and contracts.
@@ -222,4 +235,3 @@ Forbidden without coordination: changing product behavior to make tests pass.
 Allowed directories: `docs/`, `README.md`.
 
 Forbidden without coordination: production code, schemas, API behavior.
-
