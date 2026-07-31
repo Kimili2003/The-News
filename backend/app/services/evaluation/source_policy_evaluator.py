@@ -9,7 +9,6 @@ from app.models import (
     EvaluationResult,
     EvaluationSample,
     EvaluationSampleStatus,
-    Evidence,
     QAFinding,
     QAFindingCategory,
     QAFindingSeverity,
@@ -51,19 +50,52 @@ def evaluate_source_policy(db: Session, sample: EvaluationSample) -> list[Evalua
         if registry is None:
             passed = False
             notes.append(f"Source {item_source.id} has no SourceRegistry policy.")
-            create_qa_finding(db, QAFindingSeverity.high, QAFindingCategory.source_policy_violation, "Source missing registry", "Source policy could not be consulted.", affected_object_type="source", affected_object_id=item_source.id)
+            create_qa_finding(
+                db,
+                QAFindingSeverity.high,
+                QAFindingCategory.source_policy_violation,
+                "Source missing registry",
+                "Source policy could not be consulted.",
+                affected_object_type="source",
+                affected_object_id=item_source.id,
+            )
             continue
         if registry.tos_risk_level == TosRiskLevel.prohibited:
             passed = False
             notes.append("Prohibited source exists in evaluated records.")
-            create_qa_finding(db, QAFindingSeverity.critical, QAFindingCategory.source_policy_violation, "Prohibited source ingested", "A prohibited ToS source must not be ingested or used.", affected_object_type="source", affected_object_id=item_source.id)
-        if claim and item_source.source_type in COMMUNITY_SOURCE_TYPES and claim.status in {"confirmed", "supported"} and claim.claim_type != "community_signal":
+            create_qa_finding(
+                db,
+                QAFindingSeverity.critical,
+                QAFindingCategory.source_policy_violation,
+                "Prohibited source ingested",
+                "A prohibited ToS source must not be ingested or used.",
+                affected_object_type="source",
+                affected_object_id=item_source.id,
+            )
+        if (
+            claim
+            and item_source.source_type in COMMUNITY_SOURCE_TYPES
+            and claim.status in {"confirmed", "supported"}
+            and claim.claim_type != "community_signal"
+        ):
             passed = False
             notes.append("Community source is attached to a supported/confirmed factual claim.")
-            create_qa_finding(db, QAFindingSeverity.critical, QAFindingCategory.community_signal_as_fact, "Community source treated as fact", "Community/forum/social sources cannot directly confirm facts.", affected_object_type="claim", affected_object_id=claim.id)
+            create_qa_finding(
+                db,
+                QAFindingSeverity.critical,
+                QAFindingCategory.community_signal_as_fact,
+                "Community source treated as fact",
+                "Community/forum/social sources cannot directly confirm facts.",
+                affected_object_type="claim",
+                affected_object_id=claim.id,
+            )
 
     if claim:
-        relationships = db.query(SourceRelationship).filter(SourceRelationship.source_id.in_([item.source_id for item in evidence_items])).all() if evidence_items else []
+        relationships = (
+            db.query(SourceRelationship).filter(SourceRelationship.source_id.in_([item.source_id for item in evidence_items])).all()
+            if evidence_items
+            else []
+        )
         if any(rel.relationship_type in DERIVED_RELATIONSHIPS for rel in relationships):
             notes.append("Derived source relationships present; manual review should ensure duplicate evidence did not inflate confidence.")
             if float(claim.confidence_score or 0) > 65 and claim.status in {"supported", "confirmed"}:

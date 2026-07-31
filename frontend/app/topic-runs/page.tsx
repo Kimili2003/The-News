@@ -1,144 +1,191 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ErrorState } from "@/components/common/ErrorState";
 import { LoadingState } from "@/components/common/LoadingState";
-import { createTopicRunOnly, listTopicRuns, startTopicRun } from "@/lib/api/intelligence";
-import { useRouter } from "next/navigation";
+import { listTopicRuns } from "@/lib/api/intelligence";
+import type { TopicRunItem, TopicRunStatus } from "@/types/intelligence";
 
-type Item = {
-  id: string;
-  topic: string;
-  normalizedTopic: string;
-  language: string;
-  status: string;
-  createdAt: string;
-  finishedAt?: string | null;
-  rawItemsCount: number;
-  claimsCount: number;
-  evidenceCount: number;
-  graphNodesCount: number;
-  errorMessage?: string | null;
-};
+const ACTIVE_STATUSES = new Set<TopicRunStatus>([
+  "pending",
+  "planning",
+  "discovering_sources",
+  "ingesting",
+  "extracting",
+  "scoring",
+  "clustering",
+  "building_graph",
+  "generating_report",
+  "evaluating"
+]);
 
-const STATUS_STYLE: Record<string, string> = {
-  pending: "badge status-pending",
-  planning: "badge status-running",
-  discovering_sources: "badge status-running",
-  ingesting: "badge status-running",
-  extracting: "badge status-running",
-  scoring: "badge status-running",
-  clustering: "badge status-running",
-  building_graph: "badge status-running",
-  generating_report: "badge status-running",
-  evaluating: "badge status-running",
-  completed: "badge status-completed",
-  needs_review: "badge status-needs-review",
-  partial_success: "badge status-partial",
-  failed: "badge status-failed"
-};
+function isCrawlReady(run: TopicRunItem) {
+  if (run.status !== "ingesting") return false;
+  const stages = run.metadata?.stages;
+  return (
+    Array.isArray(stages) &&
+    stages.some(
+      (entry) =>
+        entry &&
+        typeof entry === "object" &&
+        "stage" in entry &&
+        "status" in entry &&
+        entry.stage === "crawl" &&
+        entry.status === "succeeded"
+    )
+  );
+}
+
+function statusLabel(status: TopicRunStatus, crawlReady = false) {
+  if (crawlReady) return "Ready to analyze";
+  if (ACTIVE_STATUSES.has(status)) return "In progress";
+  if (status === "partial_success") return "Partial";
+  if (status === "needs_review") return "Review";
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit"
+  }).format(date);
+}
+
+function validDateTime(value: string) {
+  return Number.isNaN(Date.parse(value)) ? undefined : value;
+}
+
+function formatDuration(start?: string | null, end?: string | null) {
+  if (!start || !end) return null;
+  const startTime = Date.parse(start);
+  const endTime = Date.parse(end);
+  if (Number.isNaN(startTime) || Number.isNaN(endTime)) return null;
+  const seconds = Math.max(0, Math.round((endTime - startTime) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function wasInterruptedByRestart(run: TopicRunItem) {
+  return (
+    run.status === "failed" &&
+    run.errorMessage?.toLocaleLowerCase().includes(
+      "pipeline was interrupted by a backend restart"
+    ) === true
+  );
+}
 
 export default function TopicRunsPage() {
-  const router = useRouter();
-  const [items, setItems] = useState<Item[] | null>(null);
+  const [items, setItems] = useState<TopicRunItem[] | null>(null);
+  const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [topic, setTopic] = useState("具身智能");
-  const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const [showFailed, setShowFailed] = useState(true);
 
   function load() {
     setError(null);
-    listTopicRuns({ limit: 50 })
-      .then((r) => setItems(r.items as Item[]))
-      .catch((e: Error) => setError(e.message));
+    setItems(null);
+    listTopicRuns({ limit: 100 })
+      .then((response) => {
+        setItems(response.items as TopicRunItem[]);
+        setTotal(response.total);
+      })
+      .catch((reason: Error) => setError(reason.message));
   }
 
   useEffect(load, []);
 
-  async function createAndStart() {
-    const t = topic.trim();
-    if (!t) return;
-    setCreating(true);
-    setError(null);
-    try {
-      const created = await createTopicRunOnly(t);
-      router.push(`/topic-runs/${created.topicRun.id}?autostart=1`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setCreating(false);
-    }
-  }
+  const visible = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    return (items ?? []).filter((item) => {
+      if (!showFailed && item.status === "failed") return false;
+      return !needle || `${item.topic} ${item.normalizedTopic}`.toLocaleLowerCase().includes(needle);
+    });
+  }, [items, query, showFailed]);
+
+  const completed = items?.filter((item) => item.status === "completed").length ?? 0;
+  const active = items?.filter((item) => ACTIVE_STATUSES.has(item.status) && !isCrawlReady(item)).length ?? 0;
 
   return (
-    <div className="page-stack">
-      <section className="page-header">
+    <div className="history-page" aria-busy={items === null && !error}>
+      <section className="page-intro history-intro">
         <div>
-          <h1>Topic Intelligence Runs</h1>
-          <p>Real-data intelligence briefs. Each run ingests live sources, extracts claims and evidence, scores them, builds an evidence graph, and produces a cited report.</p>
+          <span className="eyebrow">History</span>
+          <h1>Every research run, in one place.</h1>
+          <p>Return to a brief, inspect its evidence graph, or check the latest progress of work still underway.</p>
         </div>
+        <Link className="primary-button" href="/workspace">New analysis</Link>
       </section>
 
-      <section className="goal-command" aria-label="Create new topic run">
-        <label>
-          New topic
-          <input
-            data-testid="topic-runs-new-topic"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="e.g. 具身智能, embodied AI, AI export controls"
-          />
+      <section className="history-summary">
+        <span><strong>{items === null ? "—" : total}</strong> total runs</span>
+        <span><strong>{items === null ? "—" : completed}</strong> completed in view</span>
+        <span><strong>{items === null ? "—" : active}</strong> in progress in view</span>
+      </section>
+
+      <section className="history-toolbar" aria-label="History controls">
+        <label className="search-field">
+          <span className="sr-only">Search history</span>
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by topic…" type="search" />
         </label>
-        <button data-testid="topic-runs-create" type="button" disabled={creating || !topic.trim()} onClick={createAndStart}>
-          {creating ? "Creating…" : "Run Topic Intelligence"}
-        </button>
+        <label className="checkbox-control">
+          <input checked={showFailed} onChange={(event) => setShowFailed(event.target.checked)} type="checkbox" />
+          Show failed runs
+        </label>
       </section>
 
       {error ? <ErrorState message={error} onRetry={load} /> : null}
-      {!error && items === null ? <LoadingState message="Loading topic runs..." /> : null}
-      {!error && items?.length === 0 ? (
-        <EmptyState message="No topic runs yet. Submit a topic above to start your first real-data intelligence brief." />
+      {!error && items === null ? <LoadingState message="Loading analysis history…" /> : null}
+      {!error && items && visible.length === 0 ? <EmptyState message={items.length ? "No runs match this search." : "No analyses yet. Begin with a topic to create your first brief."} /> : null}
+      {!error && items ? (
+        <p className="sr-only" role="status" aria-live="polite">
+          {visible.length} {visible.length === 1 ? "run" : "runs"} shown.
+        </p>
+      ) : null}
+      {!error && items && total > items.length ? (
+        <p className="muted small">Showing the newest {items.length} of {total} runs.</p>
       ) : null}
 
-      {items && items.length > 0 ? (
-        <section className="card" data-testid="topic-runs-list">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Topic</th>
-                <th>Status</th>
-                <th>Counts</th>
-                <th>Created</th>
-                <th aria-label="Actions"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((run) => (
-                <tr key={run.id}>
-                  <td>
-                    <Link href={`/topic-runs/${run.id}`} className="link-primary">
-                      {run.topic}
-                    </Link>
-                    <div className="muted small">{run.language} · {run.normalizedTopic}</div>
-                  </td>
-                  <td>
-                    <span className={STATUS_STYLE[run.status] ?? "badge"}>{run.status.replaceAll("_", " ")}</span>
-                    {run.errorMessage ? <div className="warning-text small">{run.errorMessage}</div> : null}
-                  </td>
-                  <td className="small">
-                    raw {run.rawItemsCount} · claims {run.claimsCount} · evidence {run.evidenceCount} · graph {run.graphNodesCount} nodes
-                  </td>
-                  <td className="small muted">{new Date(run.createdAt).toLocaleString()}</td>
-                  <td>
-                    <Link href={`/topic-runs/${run.id}`} className="link-primary small">
-                      View →
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+      {!error && visible.length ? (
+        <div className="history-list" data-testid="topic-runs-list">
+          {visible.map((run) => {
+            const interrupted = wasInterruptedByRestart(run);
+            const duration = interrupted ? null : formatDuration(run.startedAt, run.finishedAt);
+            const crawlReady = isCrawlReady(run);
+            return (
+              <article className="history-card" key={run.id}>
+                <div className="history-date">
+                  <time dateTime={validDateTime(run.createdAt)}>{formatDate(run.createdAt)}</time>
+                  {interrupted ? <span className="history-interrupted">Interrupted</span> : duration ? <span>{duration}</span> : null}
+                </div>
+                <div className="history-content">
+                  <div>
+                    <span className={`run-status run-status-${crawlReady ? "ready" : ACTIVE_STATUSES.has(run.status) ? "active" : run.status}`}>
+                      {ACTIVE_STATUSES.has(run.status) && !crawlReady ? <i aria-hidden="true" /> : null}
+                      {statusLabel(run.status, crawlReady)}
+                    </span>
+                    <span className="run-language">{run.language.toUpperCase()}</span>
+                  </div>
+                  <h2><Link href={`/topic-runs/${run.id}`}>{run.topic}</Link></h2>
+                  {run.errorMessage ? <p className="history-error">{run.errorMessage}</p> : null}
+                  <dl>
+                    <div><dt>Sources</dt><dd>{run.rawItemsCount}</dd></div>
+                    <div><dt>Claims</dt><dd>{run.claimsCount}</dd></div>
+                    <div><dt>Evidence</dt><dd>{run.evidenceCount}</dd></div>
+                    <div><dt>Graph</dt><dd>{run.graphNodesCount} nodes</dd></div>
+                  </dl>
+                </div>
+                <Link className="history-open" href={`/topic-runs/${run.id}`} aria-label={`Open analysis for ${run.topic}`}>→</Link>
+              </article>
+            );
+          })}
+        </div>
       ) : null}
     </div>
   );

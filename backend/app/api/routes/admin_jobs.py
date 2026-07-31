@@ -107,9 +107,7 @@ def list_ingestion_dry_runs(
     db: Session = Depends(get_db),
 ) -> dict:
     runs = [
-        run
-        for run in db.query(PipelineRun).order_by(PipelineRun.created_at.desc()).all()
-        if (run.parameters or {}).get("dryRun") is True
+        run for run in db.query(PipelineRun).order_by(PipelineRun.created_at.desc()).all() if (run.parameters or {}).get("dryRun") is True
     ]
     total = len(runs)
     return {"items": [pipeline_run_item(run) for run in runs[offset : offset + limit]], "limit": limit, "offset": offset, "total": total}

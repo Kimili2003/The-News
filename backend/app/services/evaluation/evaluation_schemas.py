@@ -4,11 +4,11 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import (
+    DataOrigin,
     EvaluationEvaluatorType,
     EvaluationSampleStatus,
     EvaluationSampleType,
     EvaluationTargetType,
-    DataOrigin,
     PipelineRunStatus,
     QAFindingCategory,
     QAFindingSeverity,

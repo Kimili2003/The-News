@@ -1,7 +1,3 @@
-# Project-private documents
-开发流程.md
-evidence_intelligence_product_design.md
-
 # Environment variables and local configuration
 .env
 .env.*
@@ -53,6 +49,14 @@ kubeconfig*
 *.tfstate.*
 *.tfvars
 *.tfvars.json
+.aws/
+.azure/
+.config/gcloud/
+.kube/
+*.csr
+*.p7b
+*.p7c
+*.mobileprovision
 
 # Local AI assistants, worktrees, and editor metadata
 /.claude/
@@ -63,7 +67,9 @@ kubeconfig*
 /.windsurf/
 .idea/
 .vscode/
+.fleet/
 *.iml
+*.code-workspace
 
 # Local databases, dumps, and generated user data
 *.db
@@ -89,6 +95,7 @@ logs/
 .tmp/
 tmp/
 temp/
+artifacts/
 
 # Python
 .venv/
@@ -100,10 +107,18 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+.pytype/
+.pyre/
+.eggs/
+__pypackages__/
 .coverage
 .coverage.*
 htmlcov/
 *.egg-info/
+pip-wheel-metadata/
 
 # Node.js / Next.js
 node_modules/
@@ -114,13 +129,20 @@ build/
 coverage/
 .turbo/
 .npm/
+.pnpm-store/
 .yarn/cache/
+.parcel-cache/
+.nyc_output/
+playwright-report/
+test-results/
+blob-report/
 *.tsbuildinfo
 .eslintcache
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+junit.xml
 
 # Operating-system files
 .DS_Store

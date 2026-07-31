@@ -4,10 +4,12 @@ Revision ID: 0004_extraction_review_pipeline
 Revises: 0003_source_aware_ingestion
 Create Date: 2026-06-04
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0004_extraction_review_pipeline"
 down_revision: str | None = "0003_source_aware_ingestion"
@@ -34,8 +36,12 @@ extraction_review_status = sa.Enum(
     native_enum=False,
     create_constraint=True,
 )
-pipeline_run_status = sa.Enum("queued", "running", "succeeded", "failed", "partial", name="pipeline_run_status", native_enum=False, create_constraint=True)
-pipeline_step_status = sa.Enum("pending", "running", "succeeded", "failed", "skipped", name="pipeline_step_status", native_enum=False, create_constraint=True)
+pipeline_run_status = sa.Enum(
+    "queued", "running", "succeeded", "failed", "partial", name="pipeline_run_status", native_enum=False, create_constraint=True
+)
+pipeline_step_status = sa.Enum(
+    "pending", "running", "succeeded", "failed", "skipped", name="pipeline_step_status", native_enum=False, create_constraint=True
+)
 
 
 def upgrade() -> None:

@@ -1,0 +1,52 @@
+name: Usage question
+description: Ask for help using or understanding THENEWS.
+title: "[Question]: "
+labels:
+  - question
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This volunteer project cannot guarantee support or response times.
+        Do not include credentials, private queries, personal data, or source
+        content that you do not have permission to share.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What are you trying to understand or accomplish?
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Describe the relevant workflow and use synthetic or public examples.
+    validations:
+      required: true
+
+  - type: textarea
+    id: attempted
+    attributes:
+      label: What have you tried?
+      description: Include relevant documentation and sanitized commands or output.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the version or commit, OS, Python, Node.js, and browser when relevant.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the README, existing issues, and discussions first.
+          required: true
+        - label: This question contains no secrets, private data, or vulnerability details.
+          required: true

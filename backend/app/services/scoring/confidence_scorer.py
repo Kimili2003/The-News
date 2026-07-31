@@ -2,7 +2,16 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from app.models import Claim, Evidence, EvidenceGap, EvidenceGapSeverity, EvidenceGapStatus, EvidenceLevel, SourceRegistry, SourceReliabilityLedger
+from app.models import (
+    Claim,
+    Evidence,
+    EvidenceGap,
+    EvidenceGapSeverity,
+    EvidenceGapStatus,
+    EvidenceLevel,
+    SourceRegistry,
+    SourceReliabilityLedger,
+)
 from app.models.enums import ClaimType, SourceType, SupportType
 from app.services.scoring.scoring_schemas import ConfidenceResult, clamp, score_band
 
@@ -93,10 +102,7 @@ def score_claim_confidence(db: Session, claim: Claim) -> ConfidenceResult:
     secondary_items = [item for item in evidence_items if item.support_type == SupportType.secondary_report]
     contradiction_items = [item for item in evidence_items if item.support_type == SupportType.contradicts]
     non_support_items = [item for item in evidence_items if item.support_type in NON_SUPPORT_TYPES]
-    open_gaps = [
-        gap for gap in claim.evidence_gaps
-        if gap.status == EvidenceGapStatus.open
-    ]
+    open_gaps = [gap for gap in claim.evidence_gaps if gap.status == EvidenceGapStatus.open]
     blocking_gaps = [gap for gap in open_gaps if gap.severity in {EvidenceGapSeverity.blocking, EvidenceGapSeverity.high}]
 
     reasons: list[str] = []
@@ -104,7 +110,9 @@ def score_claim_confidence(db: Session, claim: Claim) -> ConfidenceResult:
     evidence_gap_payloads = [_gap_payload(gap) for gap in open_gaps]
 
     policy_valid_primary_items = [item for item in support_items if _policy_valid_primary(item)]
-    community_only = bool(evidence_items) and all(item.source and item.source.source_type in COMMUNITY_SOURCE_TYPES for item in evidence_items)
+    community_only = bool(evidence_items) and all(
+        item.source and item.source.source_type in COMMUNITY_SOURCE_TYPES for item in evidence_items
+    )
     only_mentions_or_context = bool(evidence_items) and all(item.support_type in NON_SUPPORT_TYPES for item in evidence_items)
     only_secondary_reports = bool(secondary_items) and not support_items and not contradiction_items
 
@@ -135,11 +143,7 @@ def score_claim_confidence(db: Session, claim: Claim) -> ConfidenceResult:
         independent_source_score = 0
 
     scored_evidence = support_items + secondary_items + contradiction_items
-    source_reliability_score = (
-        sum(_ledger_score(db, item) for item in scored_evidence) / len(scored_evidence)
-        if scored_evidence
-        else 0
-    )
+    source_reliability_score = sum(_ledger_score(db, item) for item in scored_evidence) / len(scored_evidence) if scored_evidence else 0
 
     if support_items:
         directness_values = []

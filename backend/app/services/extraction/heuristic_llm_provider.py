@@ -9,8 +9,8 @@ Production deployments should replace this with a real LLM-backed provider
 via ``set_default_provider``.
 
 Boundaries:
-  * Every claim ``text`` is a direct quote from title or snippet, never
-    paraphrased or invented.
+  * Every claim ``text`` is an extractive sentence or title from the source,
+    normalized only for safe display and never paraphrased or invented.
   * Every claim ``claimType`` derives from SourceContext.canConfirmFacts +
     sourceType, mirroring the SourceRegistry policy.
   * Confidence is capped low (0.35) to reflect that this is a heuristic.
@@ -18,9 +18,11 @@ Boundaries:
     or ``primary_evidence`` — so this fallback cannot promote a claim to
     a confirmed fact on its own.
 """
+
 from __future__ import annotations
 
 import re
+from html import unescape as html_unescape
 
 from app.models import RawItem
 from app.models.enums import ClaimStatus, ClaimType, SupportType
@@ -40,21 +42,52 @@ from app.services.extraction.extraction_schemas import (
 # Conservative heuristic claim cap per RawItem.
 _MAX_CLAIMS = 1
 _HEURISTIC_CONFIDENCE = 0.35
+_CLAIM_TEXT_LIMIT = 240
 
 
 _EVIDENCE_SPAN_LIMIT = 480  # under MAX_EVIDENCE_SPAN_CHARS=500
 
 
-def _pick_quote(raw_item: RawItem) -> str:
-    """Pick the most quotable text from a RawItem, in priority order.
+def _complete_sentence(value: str | None) -> str | None:
+    """Return the first reviewable complete sentence as a literal substring."""
+    if not value:
+        return None
+    for candidate in re.split(r"(?<=[.!?])\s+", value):
+        span = candidate.strip()
+        display = html_unescape(re.sub(r"\s+", " ", span)).strip()
+        if not 45 <= len(display) <= _CLAIM_TEXT_LIMIT:
+            continue
+        if display[-1] not in ".!?":
+            continue
+        if not (display[0].isupper() or display[0].isdigit()):
+            continue
+        if len(re.findall(r"[A-Za-z]", display)) < 25:
+            continue
+        lowered = display.lower()
+        if (
+            "doi:" in lowered
+            or lowered.startswith(("[open,", "[closed,", "generated:", "source:"))
+            or re.match(r"^[^.;]{1,24};\s+\S+", display)
+        ):
+            continue
+        return span
+    return None
 
-    Returns the raw text verbatim — the validator requires the result to be a
-    case-insensitive substring of (title || snippet || raw_text), so we must
-    not collapse whitespace or add ellipsis here.
+
+def _pick_quote(raw_item: RawItem) -> str:
+    """Pick the most reviewable extractive text from a RawItem.
+
+    Complete sentences are preferred over search-result fragments. The
+    returned evidence remains verbatim because the validator requires a
+    literal substring of (title || snippet || raw_text).
     """
-    for candidate in (raw_item.snippet, raw_item.raw_text, raw_item.title):
+    for candidate in (raw_item.raw_text, raw_item.snippet):
+        sentence = _complete_sentence(candidate)
+        if sentence:
+            return sentence
+    for candidate in (raw_item.title, raw_item.snippet, raw_item.raw_text):
         if candidate and candidate.strip():
-            return candidate
+            return candidate.strip()
     return raw_item.title or ""
 
 
@@ -73,6 +106,16 @@ def _slice_substring(text: str, limit: int) -> str:
     if last_ws > limit // 2:
         sliced = sliced[:last_ws]
     return sliced
+
+
+def _display_claim(span: str) -> str:
+    """Normalize an extractive span for display without changing its meaning."""
+    text = html_unescape(html_unescape(span))
+    text = re.sub(r"<[^>]*>", " ", text)
+    text = re.sub(r"^[#>*\-\s]+", "", text)
+    text = re.sub(r"&(?:#x?[0-9A-Fa-f]*)?$", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:_CLAIM_TEXT_LIMIT] or "heuristic claim"
 
 
 def _claim_type_for(source_context: SourceContext) -> ClaimType:
@@ -106,9 +149,7 @@ class HeuristicLLMProvider:
     provider_name = "heuristic_quote_only"
     model_name = "heuristic-v1"
 
-    def extract_entities(
-        self, raw_item: RawItem, source_context: SourceContext
-    ) -> EntityExtractionResult:
+    def extract_entities(self, raw_item: RawItem, source_context: SourceContext) -> EntityExtractionResult:
         title = raw_item.title or ""
         if not title.strip():
             return EntityExtractionResult(entities=[])
@@ -139,9 +180,9 @@ class HeuristicLLMProvider:
             return ClaimExtractionResult(claims=[])
         claim_type = _claim_type_for(source_context)
         span = _slice_substring(quote, limit=_EVIDENCE_SPAN_LIMIT)
-        # Claim text can be normalized; only evidenceSpan needs to be a literal
-        # substring. Quoting the same span keeps both verifiable.
-        text = re.sub(r"\s+", " ", span).strip()[:240] or "heuristic claim"
+        # Claim text may be normalized for display; evidenceSpan remains the
+        # exact source substring used for validation and citation.
+        text = _display_claim(span)
         return ClaimExtractionResult(
             claims=[
                 ClaimCandidate(
@@ -161,23 +202,16 @@ class HeuristicLLMProvider:
             ][:_MAX_CLAIMS]
         )
 
-    def extract_evidence_spans(
-        self, raw_item: RawItem, claims: ClaimExtractionResult
-    ) -> EvidenceSpanExtractionResult:
+    def extract_evidence_spans(self, raw_item: RawItem, claims: ClaimExtractionResult) -> EvidenceSpanExtractionResult:
         quote = _pick_quote(raw_item)
         if not quote.strip() or not claims.claims:
             return EvidenceSpanExtractionResult(spans=[])
         span = _slice_substring(quote, limit=_EVIDENCE_SPAN_LIMIT)
         return EvidenceSpanExtractionResult(
-            spans=[
-                EvidenceSpanCandidate(claimText=claim.text, evidenceSpan=span)
-                for claim in claims.claims
-            ]
+            spans=[EvidenceSpanCandidate(claimText=claim.text, evidenceSpan=span) for claim in claims.claims]
         )
 
-    def classify_evidence_support(
-        self, claim, evidence_span: str, source_context: SourceContext
-    ) -> EvidenceClassificationResult:
+    def classify_evidence_support(self, claim, evidence_span: str, source_context: SourceContext) -> EvidenceClassificationResult:
         # Always conservative: heuristic cannot promote to supports/primary.
         claim_text = (getattr(claim, "text", str(claim)) or "heuristic")[:240]
         span = (evidence_span or "heuristic")[:_EVIDENCE_SPAN_LIMIT]

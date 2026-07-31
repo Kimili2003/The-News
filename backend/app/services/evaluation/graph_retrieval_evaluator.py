@@ -3,7 +3,18 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models import EvaluationEvaluatorType, EvaluationResult, EvaluationSample, EvaluationSampleStatus, GraphEdge, GraphNode, GraphNodeType, GraphRetrievalTrace, QAFindingCategory, QAFindingSeverity
+from app.models import (
+    EvaluationEvaluatorType,
+    EvaluationResult,
+    EvaluationSample,
+    EvaluationSampleStatus,
+    GraphEdge,
+    GraphNode,
+    GraphNodeType,
+    GraphRetrievalTrace,
+    QAFindingCategory,
+    QAFindingSeverity,
+)
 from app.services.evaluation.source_policy_evaluator import create_qa_finding
 
 
@@ -38,12 +49,32 @@ def evaluate_graph_retrieval(db: Session, sample: EvaluationSample) -> list[Eval
 
     passed = not failures
     if not passed:
-        create_qa_finding(db, QAFindingSeverity.critical, QAFindingCategory.graph_path_invalid, "Invalid graph retrieval path", "; ".join(failures), affected_object_type="graph_trace", affected_object_id=trace.id)
+        create_qa_finding(
+            db,
+            QAFindingSeverity.critical,
+            QAFindingCategory.graph_path_invalid,
+            "Invalid graph retrieval path",
+            "; ".join(failures),
+            affected_object_type="graph_trace",
+            affected_object_id=trace.id,
+        )
     return [
-        _result(sample, "graph_path_validity", 1 if passed else 0, passed, "; ".join(failures) or "Graph trace node and edge IDs point to persisted structured graph records."),
+        _result(
+            sample,
+            "graph_path_validity",
+            1 if passed else 0,
+            passed,
+            "; ".join(failures) or "Graph trace node and edge IDs point to persisted structured graph records.",
+        ),
         _result(sample, "graph_trace_completeness", 1 if passed else 0, passed, "Trace completeness checked."),
         _result(sample, "fake_graph_path_rate", 0 if passed else 1, passed, "Fake graph path rate is binary per trace sample."),
-        _result(sample, "raw_article_only_graph_usage_rate", 0 if passed else 1, passed, "Graph trace was checked for raw-article-only source of truth markers."),
+        _result(
+            sample,
+            "raw_article_only_graph_usage_rate",
+            0 if passed else 1,
+            passed,
+            "Graph trace was checked for raw-article-only source of truth markers.",
+        ),
     ]
 
 
@@ -58,7 +89,14 @@ def _edges(db: Session, ids: list[str]) -> list[GraphEdge]:
 
 
 def _result(sample, metric, score, passed, notes):
-    return EvaluationResult(sample_id=sample.id, metric_name=metric, score=Decimal(str(score)), passed=passed, evaluator_type=EvaluationEvaluatorType.automated, notes=notes)
+    return EvaluationResult(
+        sample_id=sample.id,
+        metric_name=metric,
+        score=Decimal(str(score)),
+        passed=passed,
+        evaluator_type=EvaluationEvaluatorType.automated,
+        notes=notes,
+    )
 
 
 def persist_results(db: Session, sample: EvaluationSample, results: list[EvaluationResult]) -> list[EvaluationResult]:
@@ -67,4 +105,3 @@ def persist_results(db: Session, sample: EvaluationSample, results: list[Evaluat
     sample.status = EvaluationSampleStatus.passed if all(result.passed for result in results) else EvaluationSampleStatus.failed
     db.flush()
     return results
-

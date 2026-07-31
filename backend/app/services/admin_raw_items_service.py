@@ -1,4 +1,3 @@
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session, joinedload
@@ -6,6 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.errors import api_error
 from app.api.schemas import RawItemAttachToEventRequest, RawItemCreateEventCandidateRequest, RawItemPatchRequest
 from app.api.serializers import raw_item_item
+from app.core.time import utc_now
 from app.models import DataOrigin, Event, EventItem, EventStatus, RawItem, RawItemReviewStatus, SourceType
 from app.services.ingestion import deduplicator
 
@@ -56,7 +56,7 @@ def update_raw_item(db: Session, raw_item_id: UUID, payload: RawItemPatchRequest
     for key, value in values.items():
         setattr(item, field_map.get(key, key), value)
     if "reviewStatus" in values and item.review_status == RawItemReviewStatus.reviewed:
-        item.reviewed_at = datetime.utcnow()
+        item.reviewed_at = utc_now()
     db.commit()
     db.refresh(item)
     return {"rawItem": raw_item_item(item)}
@@ -65,7 +65,7 @@ def update_raw_item(db: Session, raw_item_id: UUID, payload: RawItemPatchRequest
 def ignore_raw_item(db: Session, raw_item_id: UUID) -> dict:
     item = _raw_item_or_404(db, raw_item_id)
     item.review_status = RawItemReviewStatus.ignored
-    item.ignored_at = datetime.utcnow()
+    item.ignored_at = utc_now()
     db.commit()
     db.refresh(item)
     return {"rawItem": raw_item_item(item)}
@@ -89,7 +89,7 @@ def create_event_candidate(db: Session, raw_item_id: UUID, payload: RawItemCreat
     db.flush()
     db.add(EventItem(event_id=event.id, raw_item_id=item.id, relevance_score=80))
     item.review_status = RawItemReviewStatus.event_candidate_created
-    item.reviewed_at = datetime.utcnow()
+    item.reviewed_at = utc_now()
     db.commit()
     return {"eventId": event.id, "rawItemId": item.id, "status": event.status}
 
@@ -105,7 +105,7 @@ def attach_to_event(db: Session, raw_item_id: UUID, payload: RawItemAttachToEven
     else:
         existing.relevance_score = payload.relevanceScore
     item.review_status = RawItemReviewStatus.attached_to_event
-    item.reviewed_at = datetime.utcnow()
+    item.reviewed_at = utc_now()
     db.commit()
     return {"eventId": payload.eventId, "rawItemId": raw_item_id, "relevanceScore": payload.relevanceScore}
 

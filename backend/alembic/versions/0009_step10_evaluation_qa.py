@@ -4,17 +4,21 @@ Revision ID: 0009_step10_evaluation_qa
 Revises: 0008_step9_ask_ai
 Create Date: 2026-06-05
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0009_step10_evaluation_qa"
 down_revision: str | None = "0008_step9_ask_ai"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-pipeline_run_status = sa.Enum("queued", "running", "succeeded", "failed", "partial", name="pipeline_run_status", native_enum=False, create_constraint=True)
+pipeline_run_status = sa.Enum(
+    "queued", "running", "succeeded", "failed", "partial", name="pipeline_run_status", native_enum=False, create_constraint=True
+)
 evaluation_sample_type = sa.Enum(
     "event_clustering",
     "claim_extraction",
@@ -42,8 +46,20 @@ evaluation_target_type = sa.Enum(
     native_enum=False,
     create_constraint=True,
 )
-evaluation_sample_status = sa.Enum("pending", "reviewed", "failed", "passed", "needs_fix", "ignored", name="evaluation_sample_status", native_enum=False, create_constraint=True)
-evaluation_evaluator_type = sa.Enum("automated", "manual", "hybrid", name="evaluation_evaluator_type", native_enum=False, create_constraint=True)
+evaluation_sample_status = sa.Enum(
+    "pending",
+    "reviewed",
+    "failed",
+    "passed",
+    "needs_fix",
+    "ignored",
+    name="evaluation_sample_status",
+    native_enum=False,
+    create_constraint=True,
+)
+evaluation_evaluator_type = sa.Enum(
+    "automated", "manual", "hybrid", name="evaluation_evaluator_type", native_enum=False, create_constraint=True
+)
 qa_finding_severity = sa.Enum("low", "medium", "high", "critical", name="qa_finding_severity", native_enum=False, create_constraint=True)
 qa_finding_category = sa.Enum(
     "fake_implementation",

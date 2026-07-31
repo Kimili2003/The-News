@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,6 +31,7 @@ from app.services.ingestion import (
     ingestion_runner,
     normalizer,
     rss_connector,
+    sanitizer,
 )
 from app.services.ingestion.source_policy_guard import evaluate_source_for_ingestion
 from app.services.ingestion.types import ConnectorResult, FetchedItem
@@ -167,9 +168,17 @@ def test_source_policy_guard_official_requires_fetchable_ingestion_method(db_ses
 
 def test_connectors_parse_mocked_responses():
     rss_body = b"""<rss><channel><item><title>RSS title</title><link>https://item.test/a</link><description>RSS body</description><pubDate>Thu, 04 Jun 2026 12:00:00 GMT</pubDate></item></channel></rss>"""
-    github_body = json.dumps([
-        {"name": "v1", "tag_name": "v1.0", "html_url": "https://github.test/release", "body": "Release body", "published_at": "2026-06-04T12:00:00Z"}
-    ]).encode()
+    github_body = json.dumps(
+        [
+            {
+                "name": "v1",
+                "tag_name": "v1.0",
+                "html_url": "https://github.test/release",
+                "body": "Release body",
+                "published_at": "2026-06-04T12:00:00Z",
+            }
+        ]
+    ).encode()
     arxiv_body = b"""<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>https://arxiv.org/abs/1234</id><title>Paper title</title><summary>Paper summary</summary><published>2026-06-04T12:00:00Z</published><author><name>Ada</name></author></entry></feed>"""
     hn_ids = json.dumps([123]).encode()
     hn_item = json.dumps({"id": 123, "title": "HN title", "url": "https://hn.item", "by": "user", "time": 1780574400}).encode()
@@ -183,7 +192,31 @@ def test_connectors_parse_mocked_responses():
     assert rss_connector.fetch("https://feed.test/rss", opener=opener_for(rss_body)).items[0].title == "RSS title"
     assert github_releases_connector.fetch("https://github.com/o/r", opener=opener_for(github_body)).items[0].title == "v1"
     assert arxiv_connector.fetch("https://export.arxiv.org/api/query", opener=opener_for(arxiv_body)).items[0].author == "Ada"
-    assert hackernews_connector.fetch("https://hacker-news.firebaseio.com/v0/topstories.json", opener=hn_opener).items[0].title == "HN title"
+    assert (
+        hackernews_connector.fetch("https://hacker-news.firebaseio.com/v0/topstories.json", opener=hn_opener).items[0].title == "HN title"
+    )
+
+
+def test_registered_source_connector_selection_requires_a_matching_provider():
+    openalex = Source(
+        name="OpenAlex",
+        url="https://api.openalex.org/works",
+        source_type=SourceType.academic,
+    )
+    generic_forum = Source(
+        name="Generic forum",
+        url="https://forum.example.invalid/api",
+        source_type=SourceType.forum,
+    )
+    arxiv = Source(
+        name="arXiv",
+        url="https://export.arxiv.org/api/query",
+        source_type=SourceType.academic,
+    )
+
+    assert ingestion_runner._connector_for(openalex)[1] == "unsupported_connector"
+    assert ingestion_runner._connector_for(generic_forum)[1] == "unsupported_connector"
+    assert ingestion_runner._connector_for(arxiv)[1] == "arxiv"
 
 
 def test_normalization_and_dedup_preserve_provenance_without_double_insert(db_session):
@@ -204,6 +237,80 @@ def test_normalization_and_dedup_preserve_provenance_without_double_insert(db_se
     assert raw_item.raw_hash
     assert raw_item.content_hash
     assert raw_item.canonical_url == "https://example.invalid/story"
+
+
+def test_exact_dedup_never_collapses_independent_source_provenance(db_session):
+    first_source = add_source(
+        db_session,
+        name="Publisher One",
+        source_type=SourceType.news,
+    )
+    second_source = add_source(
+        db_session,
+        name="Publisher Two",
+        source_type=SourceType.news,
+    )
+    item = FetchedItem(
+        url="https://example.invalid/syndicated-story",
+        title="A syndicated report",
+        text="Identical body",
+        snippet="Identical body",
+    )
+
+    first, first_created, _ = normalizer.normalize_and_store(
+        db_session,
+        source=first_source,
+        item=item,
+    )
+    db_session.commit()
+    second, second_created, _ = normalizer.normalize_and_store(
+        db_session,
+        source=second_source,
+        item=item,
+    )
+
+    assert first_created is True
+    assert second_created is True
+    assert second.id != first.id
+    assert second.source_id == second_source.id
+
+
+def test_same_url_with_changed_content_creates_a_fresh_snapshot(db_session):
+    source = add_source(
+        db_session,
+        name="Changing Publisher",
+        source_type=SourceType.news,
+    )
+    first, _, _ = normalizer.normalize_and_store(
+        db_session,
+        source=source,
+        item=FetchedItem(
+            url="https://example.invalid/live-story",
+            title="Initial headline",
+            text="Initial body",
+        ),
+    )
+    db_session.commit()
+    second, created, reason = normalizer.normalize_and_store(
+        db_session,
+        source=source,
+        item=FetchedItem(
+            url="https://example.invalid/live-story",
+            title="Updated headline",
+            text="Updated body",
+        ),
+    )
+
+    assert created is True
+    assert reason is None
+    assert second.id != first.id
+    assert second.title == "Updated headline"
+
+
+def test_duplicate_window_accepts_mixed_naive_and_aware_utc_datetimes():
+    naive = datetime(2026, 7, 30, 12, 0, 0)
+    aware = datetime(2026, 7, 30, 12, 0, 1, tzinfo=timezone.utc)
+    assert deduplicator._within_window(naive, aware, timedelta(seconds=2))
 
 
 def test_dedup_finds_similar_title_candidate(db_session):
@@ -277,13 +384,19 @@ def test_pipeline_run_logs_counts_skips_failures_and_duplicates(db_session, monk
     get_settings.cache_clear()
     add_source(db_session, name="Allowed RSS", source_type=SourceType.news, url="https://feed.test/rss")
     add_source(db_session, name="Missing Registry", source_type=SourceType.news, url="https://feed.test/missing", ingestion_method=None)
-    add_source(db_session, name="Prohibited", source_type=SourceType.news, url="https://feed.test/prohibited", tos_risk_level=TosRiskLevel.prohibited)
+    add_source(
+        db_session,
+        name="Prohibited",
+        source_type=SourceType.news,
+        url="https://feed.test/prohibited",
+        tos_risk_level=TosRiskLevel.prohibited,
+    )
     add_source(db_session, name="Failing RSS", source_type=SourceType.news, url="https://feed.test/fail")
     db_session.commit()
 
     def fake_rss(url: str, *, limit: int = 10):
         if "fail" in url:
-            raise RuntimeError("feed unavailable")
+            raise RuntimeError("feed unavailable; token=connector-secret; Authorization: Bearer connector-bearer-secret")
         item = FetchedItem(url="https://item.test/a", title="Item A", text="Body")
         return ConnectorResult(items=[item, item])
 
@@ -301,7 +414,10 @@ def test_pipeline_run_logs_counts_skips_failures_and_duplicates(db_session, monk
     messages = {step.message for step in result.steps}
     assert "source_registry_missing" in messages
     assert "tos_risk_prohibited" in messages
-    assert "feed unavailable" in messages
+    assert "connector_failed:RuntimeError" in messages
+    serialized_steps = json.dumps([{"message": step.message, "details": step.details} for step in result.steps])
+    assert "connector-secret" not in serialized_steps
+    assert "connector-bearer-secret" not in serialized_steps
 
 
 def test_real_mode_default_fetch_scope_excludes_dev_seed_sources(db_session, monkeypatch):
@@ -351,6 +467,86 @@ def test_pipeline_run_logs_malformed_items_without_crashing(db_session, monkeypa
     assert failed_steps[0].message == "malformed_fetched_item_missing_url"
 
 
+def test_pipeline_logs_redact_connector_errors_and_invalid_item_urls(
+    db_session,
+    monkeypatch,
+):
+    monkeypatch.setenv("REAL_INGESTION_ENABLED", "true")
+    get_settings.cache_clear()
+    add_source(
+        db_session,
+        name="Allowed RSS",
+        source_type=SourceType.news,
+        url="https://feed.test/rss",
+    )
+    db_session.commit()
+
+    leaked_url = "https://alice:password123@item.test/story?article=42&api_key=super-secret#access_token=fragment-secret"
+
+    def fake_rss(url: str, *, limit: int = 10):
+        return ConnectorResult(
+            items=[
+                FetchedItem(
+                    url=leaked_url,
+                    title="Malformed credential URL",
+                    text="Body",
+                )
+            ]
+        )
+
+    monkeypatch.setattr(rss_connector, "fetch", fake_rss)
+
+    result = ingestion_runner.run_fetch_sources(
+        db_session,
+        limit_per_source=5,
+    )["pipelineRun"]
+
+    failed_step = next(step for step in result.steps if step.step_name == "normalize" and step.status == "failed")
+    serialized = json.dumps({"message": failed_step.message, "details": failed_step.details})
+    assert failed_step.message == "malformed_fetched_item_unsafe_url"
+    assert failed_step.details["itemUrl"].startswith("https://item.test/story?")
+    assert "alice" not in serialized
+    assert "password123" not in serialized
+    assert "super-secret" not in serialized
+    assert "fragment-secret" not in serialized
+    assert "%5BREDACTED%5D" in failed_step.details["itemUrl"]
+
+
+def test_normalizer_removes_sensitive_url_parameters_before_persistence(
+    db_session,
+):
+    source = add_source(
+        db_session,
+        name="Allowed RSS",
+        source_type=SourceType.news,
+        url="https://feed.test/rss",
+    )
+    item = FetchedItem(
+        url=("https://item.test/story?id=42&api_key=super-secret&X-Amz-Signature=signed-secret#access_token=fragment-secret"),
+        title="Safe stored URL",
+        text="Body",
+    )
+
+    stored, inserted, _ = normalizer.normalize_and_store(
+        db_session,
+        source=source,
+        item=item,
+    )
+
+    assert inserted is True
+    assert stored.url == "https://item.test/story?id=42"
+    assert stored.canonical_url == "https://item.test/story?id=42"
+    assert "secret" not in stored.url
+
+
+def test_ingestion_sanitizer_preserves_location_without_credentials():
+    diagnostic = sanitizer.sanitize_url_for_diagnostics("https://user:pass@example.test/path?page=2&token=secret#access_token=fragment")
+
+    assert diagnostic == ("https://example.test/path?page=%5BREDACTED%5D&token=%5BREDACTED%5D")
+    message = sanitizer.sanitize_diagnostic_message("upstream rejected Authorization: Basic dXNlcjpwYXNzd29yZA==")
+    assert message == "upstream rejected Authorization: [REDACTED]"
+
+
 def test_admin_raw_item_api_and_fetch_sources_job(client, db_session, monkeypatch):
     monkeypatch.setenv("REAL_INGESTION_ENABLED", "true")
     get_settings.cache_clear()
@@ -389,7 +585,9 @@ def test_admin_raw_item_api_and_fetch_sources_job(client, db_session, monkeypatc
     assert patch_response.status_code == 200
     assert patch_response.json()["rawItem"]["reviewStatus"] == "reviewed"
 
-    attach_response = client.post(f"/api/admin/raw-items/{raw_item_id}/attach-to-event", json={"eventId": str(event.id), "relevanceScore": 75})
+    attach_response = client.post(
+        f"/api/admin/raw-items/{raw_item_id}/attach-to-event", json={"eventId": str(event.id), "relevanceScore": 75}
+    )
     assert attach_response.status_code == 200
     assert attach_response.json()["eventId"] == str(event.id)
 

@@ -11,9 +11,5 @@ def claim_similarity(left: Claim | None, right: Claim | None) -> float:
 def cluster_claim_similarity(claims: list[Claim]) -> float:
     if len(claims) < 2:
         return 0
-    scores = [
-        claim_similarity(left, right)
-        for index, left in enumerate(claims)
-        for right in claims[index + 1 :]
-    ]
+    scores = [claim_similarity(left, right) for index, left in enumerate(claims) for right in claims[index + 1 :]]
     return max(scores) if scores else 0

@@ -1,7 +1,6 @@
-from datetime import datetime
-
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.models import (
     Claim,
     CommunitySignal,
@@ -28,7 +27,7 @@ from app.services.graph.graph_node_resolver import get_node, resolve_record_node
 
 
 def build_graph(db: Session) -> GraphBuildRun:
-    run = GraphBuildRun(status=PipelineRunStatus.running, started_at=datetime.utcnow(), build_metadata={"scope": "structured_records"})
+    run = GraphBuildRun(status=PipelineRunStatus.running, started_at=utc_now(), build_metadata={"scope": "structured_records"})
     db.add(run)
     db.flush()
     nodes_created = 0
@@ -39,12 +38,12 @@ def build_graph(db: Session) -> GraphBuildRun:
         run.status = PipelineRunStatus.succeeded
         run.nodes_created = nodes_created
         run.edges_created = edges_created
-        run.finished_at = datetime.utcnow()
+        run.finished_at = utc_now()
         db.commit()
     except Exception as exc:
         run.status = PipelineRunStatus.failed
         run.error_message = str(exc)
-        run.finished_at = datetime.utcnow()
+        run.finished_at = utc_now()
         db.commit()
         raise
     db.refresh(run)
@@ -100,7 +99,9 @@ def _build_edges(db: Session) -> int:
     return created
 
 
-def _add_edge(db: Session, source_type: GraphNodeType, source_id, target_type: GraphNodeType, target_id, edge_type: GraphEdgeType, **kwargs) -> int:
+def _add_edge(
+    db: Session, source_type: GraphNodeType, source_id, target_type: GraphNodeType, target_id, edge_type: GraphEdgeType, **kwargs
+) -> int:
     source_node = get_node(db, source_type, source_id)
     target_node = get_node(db, target_type, target_id)
     if source_node is None or target_node is None:

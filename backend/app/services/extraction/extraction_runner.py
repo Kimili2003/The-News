@@ -26,8 +26,7 @@ from app.services.extraction import (
     support_classifier,
 )
 from app.services.extraction.extraction_audit_logger import finish_run, log_step, start_run
-from app.services.extraction.extraction_schemas import ClaimCandidate, ClaimExtractionResult
-from app.services.extraction.extraction_schemas import SourceContext
+from app.services.extraction.extraction_schemas import ClaimCandidate, SourceContext
 from app.services.extraction.extraction_validator import ExtractionValidationError
 from app.services.extraction.llm_provider import LLMProvider, LLMProviderUnavailable, get_default_provider
 
@@ -40,10 +39,7 @@ RUNNABLE_RAW_ITEM_STATUSES = {
 
 def _raw_item_or_404(db: Session, raw_item_id: UUID) -> RawItem:
     raw_item = (
-        db.query(RawItem)
-        .options(joinedload(RawItem.source), joinedload(RawItem.event_items))
-        .filter(RawItem.id == raw_item_id)
-        .first()
+        db.query(RawItem).options(joinedload(RawItem.source), joinedload(RawItem.event_items)).filter(RawItem.id == raw_item_id).first()
     )
     if raw_item is None:
         raise api_error(404, "RAW_ITEM_NOT_FOUND", "Raw item was not found.", {"rawItemId": str(raw_item_id)})
@@ -89,7 +85,9 @@ def _review_item(
     )
 
 
-def _gap_payload(raw_item: RawItem, claim: ClaimCandidate, gap_type: EvidenceGapType, description: str, severity: EvidenceGapSeverity) -> dict:
+def _gap_payload(
+    raw_item: RawItem, claim: ClaimCandidate, gap_type: EvidenceGapType, description: str, severity: EvidenceGapSeverity
+) -> dict:
     return {
         "claimText": claim.text,
         "claimType": claim.claimType.value,
@@ -151,7 +149,11 @@ def _gap_candidates(raw_item: RawItem, claim: ClaimCandidate, support_type: Supp
                 EvidenceGapSeverity.high,
             )
         )
-    if str(claim.domain or "").lower() in {"benchmark", "technical_benchmark"} and raw_item.source_type not in {SourceType.academic, SourceType.database, SourceType.github}:
+    if str(claim.domain or "").lower() in {"benchmark", "technical_benchmark"} and raw_item.source_type not in {
+        SourceType.academic,
+        SourceType.database,
+        SourceType.github,
+    }:
         gaps.append(
             _gap_payload(
                 raw_item,
@@ -231,7 +233,9 @@ def run_extraction_for_raw_item(db: Session, raw_item_id: UUID, provider: LLMPro
                     },
                 )
             )
-        log_step(db, run, step_name="extract_entities", status=PipelineStepStatus.succeeded, input_count=1, output_count=len(entities.entities))
+        log_step(
+            db, run, step_name="extract_entities", status=PipelineStepStatus.succeeded, input_count=1, output_count=len(entities.entities)
+        )
 
         claims = claim_extractor.extract_claims(raw_item, llm, source_context, entities)
         for claim in claims.claims:
@@ -261,7 +265,14 @@ def run_extraction_for_raw_item(db: Session, raw_item_id: UUID, provider: LLMPro
 
         spans = evidence_span_extractor.extract_evidence_spans(raw_item, llm, claims)
         span_by_claim = {span.claimText: span.evidenceSpan for span in spans.spans}
-        log_step(db, run, step_name="extract_evidence_spans", status=PipelineStepStatus.succeeded, input_count=len(claims.claims), output_count=len(spans.spans))
+        log_step(
+            db,
+            run,
+            step_name="extract_evidence_spans",
+            status=PipelineStepStatus.succeeded,
+            input_count=len(claims.claims),
+            output_count=len(spans.spans),
+        )
 
         evidence_link_count = 0
         evidence_items: list[dict] = []
@@ -292,7 +303,14 @@ def run_extraction_for_raw_item(db: Session, raw_item_id: UUID, provider: LLMPro
                     message=str(exc),
                     details={"code": exc.code, **exc.details},
                 )
-        log_step(db, run, step_name="link_evidence", status=PipelineStepStatus.succeeded, input_count=len(claims.claims), output_count=evidence_link_count)
+        log_step(
+            db,
+            run,
+            step_name="link_evidence",
+            status=PipelineStepStatus.succeeded,
+            input_count=len(claims.claims),
+            output_count=evidence_link_count,
+        )
 
         contradictions = contradiction_detector.detect_contradictions(
             raw_item,
@@ -331,10 +349,14 @@ def run_extraction_for_raw_item(db: Session, raw_item_id: UUID, provider: LLMPro
             input_count=len(claims.claims),
             output_count=len(contradictions.contradictions),
         )
-        rejected_items = db.query(ExtractionReviewItem).filter(
-            ExtractionReviewItem.run_id == run.id,
-            ExtractionReviewItem.status == ExtractionReviewStatus.rejected,
-        ).count()
+        rejected_items = (
+            db.query(ExtractionReviewItem)
+            .filter(
+                ExtractionReviewItem.run_id == run.id,
+                ExtractionReviewItem.status == ExtractionReviewStatus.rejected,
+            )
+            .count()
+        )
         run.extraction_metadata = (run.extraction_metadata or {}) | {
             "entities_extracted": len(entities.entities),
             "claims_extracted": len(claims.claims),
@@ -365,17 +387,31 @@ def run_extraction_for_raw_item(db: Session, raw_item_id: UUID, provider: LLMPro
 def extraction_status_for_raw_item(db: Session, raw_item_id: UUID) -> dict:
     raw_item = _raw_item_or_404(db, raw_item_id)
     latest = db.query(ExtractionRun).filter(ExtractionRun.raw_item_id == raw_item.id).order_by(ExtractionRun.created_at.desc()).first()
-    pending = db.query(ExtractionReviewItem).filter(
-        ExtractionReviewItem.raw_item_id == raw_item.id,
-        ExtractionReviewItem.status == ExtractionReviewStatus.pending,
-    ).count()
-    return {"rawItemId": raw_item.id, "latestRunId": latest.id if latest else None, "latestStatus": latest.status if latest else None, "pendingReviewCount": pending}
+    pending = (
+        db.query(ExtractionReviewItem)
+        .filter(
+            ExtractionReviewItem.raw_item_id == raw_item.id,
+            ExtractionReviewItem.status == ExtractionReviewStatus.pending,
+        )
+        .count()
+    )
+    return {
+        "rawItemId": raw_item.id,
+        "latestRunId": latest.id if latest else None,
+        "latestStatus": latest.status if latest else None,
+        "pendingReviewCount": pending,
+    }
 
 
 def extracted_claims_for_raw_item(db: Session, raw_item_id: UUID) -> dict:
     _raw_item_or_404(db, raw_item_id)
-    items = db.query(ExtractionReviewItem).filter(
-        ExtractionReviewItem.raw_item_id == raw_item_id,
-        ExtractionReviewItem.review_type == ExtractionReviewType.claim,
-    ).order_by(ExtractionReviewItem.created_at.asc()).all()
+    items = (
+        db.query(ExtractionReviewItem)
+        .filter(
+            ExtractionReviewItem.raw_item_id == raw_item_id,
+            ExtractionReviewItem.review_type == ExtractionReviewType.claim,
+        )
+        .order_by(ExtractionReviewItem.created_at.asc())
+        .all()
+    )
     return {"rawItemId": raw_item_id, "items": items}

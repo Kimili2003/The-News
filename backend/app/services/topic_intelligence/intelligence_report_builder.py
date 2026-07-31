@@ -29,7 +29,11 @@ def build_report(topic_run: TopicRun) -> IntelligenceReport:
         if claim.evidence_gaps:
             evidence_gaps.extend(_jsonify(evidence_gap_item(gap)) for gap in claim.evidence_gaps)
         for entity_link in claim.claim_entities:
-            entities[str(entity_link.entity_id)] = {"id": str(entity_link.entity_id), "name": entity_link.entity.name, "entityType": entity_link.entity.entity_type}
+            entities[str(entity_link.entity_id)] = {
+                "id": str(entity_link.entity_id),
+                "name": entity_link.entity.name,
+                "entityType": entity_link.entity.entity_type,
+            }
         for evidence in claim.evidence_items:
             if evidence_lineage_allowed(evidence) and evidence.source:
                 sources[str(evidence.source_id)] = _jsonify(source_brief(evidence.source))
@@ -40,7 +44,9 @@ def build_report(topic_run: TopicRun) -> IntelligenceReport:
             community_signals.append(item)
         elif claim.status in {ClaimStatus.disputed, ClaimStatus.contradicted, ClaimStatus.false} or claim.contradiction_count:
             disputed_points.append(item)
-        elif claim.status == ClaimStatus.confirmed and any(citation["supportType"] in {"supports", "primary_evidence"} for citation in claim_citations):
+        elif claim.status == ClaimStatus.confirmed and any(
+            citation["supportType"] in {"supports", "primary_evidence"} for citation in claim_citations
+        ):
             confirmed_findings.append(item)
         else:
             reported_claims.append(item)
@@ -115,7 +121,14 @@ def _timeline(topic_run: TopicRun) -> list[dict]:
     items = []
     for link in topic_run.events:
         for item in link.event.timeline_items:
-            items.append({"eventId": str(link.event_id), "happenedAt": item.happened_at.isoformat() if item.happened_at else None, "description": item.description, "timelineType": item.timeline_type})
+            items.append(
+                {
+                    "eventId": str(link.event_id),
+                    "happenedAt": item.happened_at.isoformat() if item.happened_at else None,
+                    "description": item.description,
+                    "timelineType": item.timeline_type,
+                }
+            )
     return sorted(items, key=lambda item: item["happenedAt"] or "")
 
 

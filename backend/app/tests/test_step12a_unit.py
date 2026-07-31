@@ -4,10 +4,12 @@ Covers individual services in isolation: query planning, source planning,
 evaluation rules, GraphRAG insufficient-evidence behavior. The end-to-end
 flow is covered by test_step12a_topic_intelligence.py.
 """
+
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from app.services.topic_intelligence.query_planner import (
     EMBODIED_INTELLIGENCE_EXPANSIONS,
@@ -17,7 +19,7 @@ from app.services.topic_intelligence.query_planner import (
 )
 from app.services.topic_intelligence.topic_evaluation_runner import evaluate_topic_run
 from app.services.topic_intelligence.topic_graphrag_orchestrator import answer_topic_question
-
+from app.services.topic_intelligence.topic_schemas import TopicRunCreateRequest
 
 # ── Query planner ─────────────────────────────────────────────────────────────
 
@@ -66,7 +68,8 @@ def test_build_query_plan_for_english_robotics_topic_uses_robotics_expansion():
     topic_run = SimpleNamespace(id=uuid4(), topic="embodied robot foundation models")
     plan = build_query_plan(topic_run)
     assert plan.topic_category == "robotics_ai"
-    assert plan.expanded_queries == EMBODIED_INTELLIGENCE_EXPANSIONS
+    assert plan.expanded_queries[0] == topic_run.topic
+    assert plan.expanded_queries[1:] == EMBODIED_INTELLIGENCE_EXPANSIONS
 
 
 def test_build_query_plan_for_unknown_topic_falls_back_to_general():
@@ -75,6 +78,36 @@ def test_build_query_plan_for_unknown_topic_falls_back_to_general():
     assert plan.topic_category == "general_ai_tech_policy"
     # General topics should not borrow the embodied-AI hint list
     assert "humanoid robot AI" not in plan.expanded_queries
+
+
+def test_build_query_plan_does_not_replace_an_unrelated_robot_query():
+    topic_run = SimpleNamespace(id=uuid4(), topic="robot vacuum safety recall")
+    plan = build_query_plan(topic_run)
+    assert plan.topic_category == "general_ai_tech_policy"
+    assert plan.expanded_queries[0] == "robot vacuum safety recall"
+    assert "具身智能" not in plan.expanded_queries
+
+
+def test_topic_run_request_normalizes_and_deduplicates_categories():
+    request = TopicRunCreateRequest(
+        topic="  external   search  ",
+        sourceCategories=["NEWS", "news", " academic "],
+    )
+    assert request.topic == "external search"
+    assert request.sourceCategories == ["news", "academic"]
+
+
+def test_topic_run_request_rejects_unknown_or_oversized_category_lists():
+    with pytest.raises(ValidationError):
+        TopicRunCreateRequest(
+            topic="external search",
+            sourceCategories=["private_network"],
+        )
+    with pytest.raises(ValidationError):
+        TopicRunCreateRequest(
+            topic="external search",
+            sourceCategories=["news"] * 10,
+        )
 
 
 # ── Evaluation runner ─────────────────────────────────────────────────────────
@@ -199,7 +232,7 @@ def test_graphrag_returns_insufficient_evidence_when_report_has_no_citations():
     assert result["status"] == "insufficient_evidence"
 
 
-def test_graphrag_returns_evidence_paths_when_graph_has_claim_edges():
+def test_legacy_graphrag_requires_question_rankable_claims_even_with_graph_edges():
     report = SimpleNamespace(
         executive_summary="Embodied AI brief summary.",
         citations=[{"evidence_id": "e1"}],
@@ -213,13 +246,13 @@ def test_graphrag_returns_evidence_paths_when_graph_has_claim_edges():
     )
     topic_run = SimpleNamespace(id=uuid4(), report=report, graph_view=graph_view)
     result = answer_topic_question(topic_run, "robot learning?")
-    assert result["status"] == "answered_with_evidence_paths"
-    assert result["citations"] == [{"evidence_id": "e1"}]
-    assert len(result["graphPaths"]) == 1
-    assert "edge1" in result["graphPaths"][0]["edges"]
+    assert result["status"] == "insufficient_evidence"
+    assert result["citations"] == []
+    assert result["graphPaths"] == []
+    assert result["retrieval"]["mode"] == "legacy_report_unscoped"
 
 
-def test_graphrag_partial_success_when_report_has_citations_but_no_evidence_edges():
+def test_legacy_graphrag_does_not_return_unscoped_report_citations():
     report = SimpleNamespace(
         executive_summary="Summary",
         citations=[{"evidence_id": "e1"}],
@@ -233,8 +266,8 @@ def test_graphrag_partial_success_when_report_has_citations_but_no_evidence_edge
     )
     topic_run = SimpleNamespace(id=uuid4(), report=report, graph_view=graph_view)
     result = answer_topic_question(topic_run, "?")
-    assert result["status"] == "partial_success"
-    assert result["graphPaths"] == []
+    assert result["status"] == "insufficient_evidence"
+    assert result["citations"] == []
 
 
 def test_graphrag_does_not_fabricate_citations():

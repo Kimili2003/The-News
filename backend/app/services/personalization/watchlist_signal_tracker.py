@@ -14,7 +14,15 @@ def rising_signals_for_watchlist(db: Session, watchlist_id: UUID, *, min_signal:
     event_ids = event_ids_for_watchlist(db, watchlist_id)
     if not event_ids:
         return []
-    events = db.query(Event).filter(Event.id.in_(event_ids), Event.signal_score >= min_signal, Event.status.in_([EventStatus.weak_signal, EventStatus.reported, EventStatus.developing])).all()
+    events = (
+        db.query(Event)
+        .filter(
+            Event.id.in_(event_ids),
+            Event.signal_score >= min_signal,
+            Event.status.in_([EventStatus.weak_signal, EventStatus.reported, EventStatus.developing]),
+        )
+        .all()
+    )
     items = []
     for event in events:
         if not event_lineage_allowed(event):

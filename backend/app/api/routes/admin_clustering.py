@@ -42,7 +42,12 @@ def list_event_candidates(
         query = query.filter(EventCandidate.review_status == reviewStatus)
     total = query.count()
     candidates = query.order_by(EventCandidate.created_at.desc()).offset(offset).limit(limit).all()
-    return {"items": [event_candidate_item_payload(candidate, include_items=False) for candidate in candidates], "limit": limit, "offset": offset, "total": total}
+    return {
+        "items": [event_candidate_item_payload(candidate, include_items=False) for candidate in candidates],
+        "limit": limit,
+        "offset": offset,
+        "total": total,
+    }
 
 
 @router.get("/event-candidates/{candidate_id}", response_model=EventCandidateResponse)

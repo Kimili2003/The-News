@@ -1,8 +1,15 @@
 import { SourceBadge } from "./SourceBadge";
 import { SupportTypeBadge } from "./SupportTypeBadge";
+import { safeExternalUrl } from "@/lib/safe-url";
 import type { Evidence } from "@/types/evidence";
 
 export function EvidenceCard({ evidence }: { evidence: Evidence }) {
+  const sourceUrl = safeExternalUrl(evidence.url);
+  const extractedAt = new Date(evidence.extractedAt);
+  const extractedLabel = Number.isNaN(extractedAt.getTime())
+    ? "Date unavailable"
+    : extractedAt.toLocaleDateString();
+
   return (
     <article className="evidence-card">
       <div className="evidence-badges">
@@ -17,15 +24,14 @@ export function EvidenceCard({ evidence }: { evidence: Evidence }) {
         </div>
         <div>
           <dt>Extracted</dt>
-          <dd>{new Date(evidence.extractedAt).toLocaleDateString()}</dd>
+          <dd>{extractedLabel}</dd>
         </div>
       </dl>
-      {evidence.url ? (
-        <a className="text-button" href={evidence.url} target="_blank" rel="noreferrer">
-          Open source
+      {sourceUrl ? (
+        <a className="text-button" href={sourceUrl} target="_blank" rel="noopener noreferrer">
+          Open source<span className="sr-only"> in a new tab</span>
         </a>
       ) : null}
     </article>
   );
 }
-

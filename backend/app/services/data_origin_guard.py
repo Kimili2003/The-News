@@ -5,7 +5,6 @@ from app.api.errors import api_error
 from app.core.config import get_settings
 from app.models import Claim, DataOrigin, Event, Evidence, RawItem
 
-
 NON_REAL_ORIGINS = {DataOrigin.seed, DataOrigin.fixture}
 REAL_DATA_ORIGINS = {
     DataOrigin.manual,
@@ -72,9 +71,7 @@ class RealIngestionDisabledError(RuntimeError):
 def ensure_seed_data_allowed() -> None:
     settings = get_settings()
     if settings.seed_data_blocked:
-        raise RuntimeError(
-            "Seed data is blocked when APP_ENV is staging/production/real or REAL_INGESTION_ENABLED is true."
-        )
+        raise RuntimeError("Seed data is blocked when APP_ENV is staging/production/real or REAL_INGESTION_ENABLED is true.")
 
 
 def ensure_real_ingestion_write_enabled(pipeline_run_id: UUID) -> None:

@@ -7,6 +7,7 @@ Verifies that:
   * Already-reviewed RawItems are not overridden.
   * RawItems without a SourceRegistry row stay pending (fail-safe).
 """
+
 from __future__ import annotations
 
 import pytest
@@ -109,9 +110,7 @@ def _make_topic_run_with_raw(
     run = TopicRun(topic="具身智能", normalized_topic="具身智能", language="zh", status=TopicRunStatus.ingesting)
     db.add(run)
     db.flush()
-    db.add(
-        TopicRunRawItem(topic_run_id=run.id, raw_item_id=raw.id, relevance_score=80, source_id=source.id)
-    )
+    db.add(TopicRunRawItem(topic_run_id=run.id, raw_item_id=raw.id, relevance_score=80, source_id=source.id))
     db.flush()
     db.refresh(run)
     return run, raw
@@ -229,9 +228,7 @@ def test_already_reviewed_raw_item_is_not_overridden(db):
         evidence_level=EvidenceLevel.official_statement,
         can_confirm_facts=True,
     )
-    run, raw = _make_topic_run_with_raw(
-        db, source, review_status=RawItemReviewStatus.event_candidate_created
-    )
+    run, raw = _make_topic_run_with_raw(db, source, review_status=RawItemReviewStatus.event_candidate_created)
 
     summary = auto_review_topic_raw_items(db, run)
     db.refresh(raw)
@@ -250,9 +247,7 @@ def test_ignored_raw_item_is_not_revived(db):
         evidence_level=EvidenceLevel.official_statement,
         can_confirm_facts=True,
     )
-    run, raw = _make_topic_run_with_raw(
-        db, source, review_status=RawItemReviewStatus.ignored
-    )
+    run, raw = _make_topic_run_with_raw(db, source, review_status=RawItemReviewStatus.ignored)
 
     summary = auto_review_topic_raw_items(db, run)
     db.refresh(raw)
@@ -266,12 +261,18 @@ def test_ignored_raw_item_is_not_revived(db):
 
 def test_mixed_batch_only_approves_trusted_pending_real(db):
     trusted = _make_source(
-        db, name="Trusted Co", source_type=SourceType.company,
-        evidence_level=EvidenceLevel.official_statement, can_confirm_facts=True,
+        db,
+        name="Trusted Co",
+        source_type=SourceType.company,
+        evidence_level=EvidenceLevel.official_statement,
+        can_confirm_facts=True,
     )
     untrusted = _make_source(
-        db, name="Forum Co", source_type=SourceType.forum,
-        evidence_level=EvidenceLevel.community_signal, can_confirm_facts=False,
+        db,
+        name="Forum Co",
+        source_type=SourceType.forum,
+        evidence_level=EvidenceLevel.community_signal,
+        can_confirm_facts=False,
     )
 
     run = TopicRun(topic="t", normalized_topic="t", language="en", status=TopicRunStatus.ingesting)
@@ -280,10 +281,10 @@ def test_mixed_batch_only_approves_trusted_pending_real(db):
 
     raws = []
     for src, origin, status in [
-        (trusted, DataOrigin.real_ingestion, RawItemReviewStatus.pending),   # → approved
-        (trusted, DataOrigin.seed, RawItemReviewStatus.pending),             # → skipped_non_real
+        (trusted, DataOrigin.real_ingestion, RawItemReviewStatus.pending),  # → approved
+        (trusted, DataOrigin.seed, RawItemReviewStatus.pending),  # → skipped_non_real
         (trusted, DataOrigin.real_ingestion, RawItemReviewStatus.reviewed),  # → skipped_already_reviewed
-        (untrusted, DataOrigin.real_ingestion, RawItemReviewStatus.pending), # → skipped_untrusted
+        (untrusted, DataOrigin.real_ingestion, RawItemReviewStatus.pending),  # → skipped_untrusted
     ]:
         raw = RawItem(
             source_id=src.id,

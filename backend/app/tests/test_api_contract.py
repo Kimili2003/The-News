@@ -1,15 +1,21 @@
+import asyncio
+import json
 from datetime import datetime
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from starlette.requests import Request
 
 from app.api.deps import get_db
+from app.api.errors import unhandled_exception_handler
 from app.db.base import Base
-from app.main import app
+from app.main import app, readiness
 from app.models import (
     Claim,
     ClaimStatus,
@@ -222,6 +228,26 @@ def seed_fixture_data(db):
     }
 
 
+def test_liveness_and_readiness_health_checks(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health/live").json() == {"status": "ok"}
+    ready = client.get("/health/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready", "database": "ok"}
+
+
+def test_readiness_returns_503_when_database_is_unavailable():
+    class UnavailableSession:
+        def execute(self, statement):
+            raise SQLAlchemyError("database offline")
+
+    with pytest.raises(HTTPException) as exc_info:
+        readiness(UnavailableSession())
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail["error"]["code"] == "DATABASE_UNAVAILABLE"
+
+
 def test_get_events_returns_paginated_shape_and_separate_scores(client):
     response = client.get("/api/events")
     assert response.status_code == 200
@@ -246,6 +272,45 @@ def test_get_event_missing_returns_error_shape(client):
     response = client.get(f"/api/events/{uuid4()}")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "EVENT_NOT_FOUND"
+
+
+def test_unhandled_errors_do_not_disclose_internal_details():
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/internal",
+            "headers": [],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "client": ("127.0.0.1", 1),
+        }
+    )
+    response = asyncio.run(
+        unhandled_exception_handler(
+            request,
+            RuntimeError("postgresql://private-host/customer-secret"),
+        )
+    )
+    body = json.loads(response.body)
+
+    assert response.status_code == 500
+    assert body["error"]["message"] == "An unexpected error occurred."
+    assert body["error"]["details"]["requestId"]
+    assert "private-host" not in response.body.decode()
+
+
+def test_llm_provider_settings_are_read_only_and_never_accept_secrets(client):
+    response = client.get("/api/settings/llm-provider")
+    assert response.status_code == 200
+    assert "apiKey" not in response.json()
+
+    mutation = client.post(
+        "/api/settings/llm-provider",
+        json={"provider": "openai", "apiKey": "should-not-be-accepted"},
+    )
+    assert mutation.status_code == 405
 
 
 def test_get_event_detail_includes_entities_and_source_summary(client):

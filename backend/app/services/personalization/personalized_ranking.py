@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from uuid import UUID
 
 from app.models import Claim, Event, WatchlistMatch
 from app.models.enums import ClaimStatus, ClaimType, EventStatus

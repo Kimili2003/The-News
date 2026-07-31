@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 from app.api.serializers import evidence_gap_item
 from app.models import EvidenceGap
 from app.models.enums import EvidenceGapStatus, WatchlistMatchedObjectType
-from app.services.personalization.watchlist_matcher import claim_ids_for_watchlist, reasons_for_object
 from app.services.data_origin_guard import claim_lineage_allowed
+from app.services.personalization.watchlist_matcher import claim_ids_for_watchlist, reasons_for_object
 
 
 def evidence_gaps_for_watchlist(db: Session, watchlist_id: UUID) -> list[dict]:

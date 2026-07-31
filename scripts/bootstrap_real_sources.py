@@ -1,4 +1,5 @@
 """Register allowlisted real sources without ingesting content."""
+
 from pathlib import Path
 from sys import path
 
@@ -6,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 path.insert(0, str(BACKEND))
 
-from app.db.session import SessionLocal  # noqa: E402
-from app.models import (  # noqa: E402
+from app.db.session import SessionLocal
+from app.models import (
     ClaimStatus,
     EvidenceLevel,
     IngestionMethod,
@@ -92,11 +93,17 @@ def upsert_source(db, config: dict) -> Source:
         source.name = config["name"]
         source.source_type = config["source_type"]
         source.domain_expertise = config["domain_expertise"]
-        source.extra_metadata = {**(source.extra_metadata or {}), "allowlisted": True, "realDataBootstrap": True}
+        source.extra_metadata = {
+            **(source.extra_metadata or {}),
+            "allowlisted": True,
+            "realDataBootstrap": True,
+        }
 
     registry = source.registry
     if registry is None:
-        registry = SourceRegistry(source_id=source.id, source_type=config["source_type"])
+        registry = SourceRegistry(
+            source_id=source.id, source_type=config["source_type"]
+        )
         db.add(registry)
     registry.source_type = config["source_type"]
     registry.evidence_level = config["evidence_level"]
@@ -105,7 +112,9 @@ def upsert_source(db, config: dict) -> Source:
     registry.can_confirm_facts = config["can_confirm_facts"]
     registry.can_generate_signals = config["can_generate_signals"]
     registry.requires_corroboration = not config["can_confirm_facts"]
-    registry.max_claim_status_allowed = ClaimStatus.confirmed if config["can_confirm_facts"] else ClaimStatus.unverified
+    registry.max_claim_status_allowed = (
+        ClaimStatus.confirmed if config["can_confirm_facts"] else ClaimStatus.unverified
+    )
     registry.confirmation_scope = config["confirmation_scope"]
     registry.ingestion_method = config["ingestion_method"]
     registry.tos_risk_level = config["tos_risk_level"]
@@ -135,7 +144,9 @@ def main() -> None:
     try:
         sources = [upsert_source(db, config) for config in ALLOWLIST]
         db.commit()
-        print(f"Registered {len(sources)} allowlisted real sources. No ingestion was run.")
+        print(
+            f"Registered {len(sources)} allowlisted real sources. No ingestion was run."
+        )
     finally:
         db.close()
 

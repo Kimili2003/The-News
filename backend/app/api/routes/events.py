@@ -10,10 +10,10 @@ from app.api.schemas import (
     EventClaimsResponse,
     EventDetailResponse,
     EventEvidenceResponse,
+    EventLifecycleResponse,
     EventsListResponse,
     EventTimelineResponse,
     RelatedEventsResponse,
-    EventLifecycleResponse,
     ScoreExplanationResponse,
     ScoreResponse,
 )
@@ -98,7 +98,9 @@ def get_event_score(event_id: UUID, db: Session = Depends(get_db)) -> dict:
     events_service._event_or_404(db, event_id)
     explanation = latest_explanation(db, target_type="event", target_id=event_id)
     if explanation is None:
-        raise api_error(404, "SCORE_NOT_FOUND", "No stored score exists for this event. Recompute scoring first.", {"eventId": str(event_id)})
+        raise api_error(
+            404, "SCORE_NOT_FOUND", "No stored score exists for this event. Recompute scoring first.", {"eventId": str(event_id)}
+        )
     return {"score": score_payload(explanation)}
 
 
@@ -107,5 +109,7 @@ def get_event_score_explanation(event_id: UUID, db: Session = Depends(get_db)) -
     events_service._event_or_404(db, event_id)
     explanation = latest_explanation(db, target_type="event", target_id=event_id)
     if explanation is None:
-        raise api_error(404, "SCORE_EXPLANATION_NOT_FOUND", "No stored score explanation exists for this event.", {"eventId": str(event_id)})
+        raise api_error(
+            404, "SCORE_EXPLANATION_NOT_FOUND", "No stored score explanation exists for this event.", {"eventId": str(event_id)}
+        )
     return {"scoreExplanation": score_payload(explanation)}

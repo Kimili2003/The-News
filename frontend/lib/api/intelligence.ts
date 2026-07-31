@@ -4,6 +4,7 @@ import type {
   TopicRunGraphResponse,
   TopicRunReportResponse,
   TopicRunResponse,
+  TopicRunStatus,
   TopicRunStatusResponse
 } from "@/types/intelligence";
 
@@ -20,7 +21,18 @@ export function createTopicRunOnly(topic: string, sourceCategories?: string[]): 
 }
 
 export function listDiscoveryCategories() {
-  return fetchJson<{ items: Array<{ key: string; label: string; sourceType: string; canConfirmFacts: boolean }> }>(
+  return fetchJson<{
+    items: Array<{
+      key: string;
+      label: string;
+      sourceType: string;
+      evidenceLevel?: string;
+      canConfirmFacts: boolean;
+      ready: boolean;
+      configurationHint?: string | null;
+    }>;
+    realIngestionEnabled: boolean;
+  }>(
     "/api/topic-runs/discovery-categories"
   );
 }
@@ -41,6 +53,27 @@ export function analyzeTopicRun(topicRunId: string): Promise<TopicRunResponse> {
   return sendJson<TopicRunResponse>(`/api/topic-runs/${topicRunId}/analyze`, "POST");
 }
 
+export function cancelTopicRun(topicRunId: string): Promise<TopicRunResponse> {
+  return sendJson<TopicRunResponse>(`/api/topic-runs/${topicRunId}/cancel`, "POST");
+}
+
+export type TopicRunStreamPhase = "crawl" | "analyze" | "full";
+
+export function startTopicRunStream(
+  topicRunId: string,
+  phase: TopicRunStreamPhase
+): Promise<{
+  topicRunId: string;
+  phase: TopicRunStreamPhase;
+  started: boolean;
+  status: TopicRunStatus;
+}> {
+  return sendJson(
+    `/api/topic-runs/${topicRunId}/stream/start?phase=${encodeURIComponent(phase)}`,
+    "POST"
+  );
+}
+
 // Legacy synchronous helper kept for backwards compatibility (now used as fallback).
 export async function createTopicRun(topic: string): Promise<TopicRunResponse> {
   const created = await createTopicRunOnly(topic);
@@ -49,6 +82,10 @@ export async function createTopicRun(topic: string): Promise<TopicRunResponse> {
 
 export function getTopicRunStatus(topicRunId: string): Promise<TopicRunStatusResponse> {
   return fetchJson<TopicRunStatusResponse>(`/api/topic-runs/${topicRunId}/status`);
+}
+
+export function getTopicRun(topicRunId: string): Promise<TopicRunResponse> {
+  return fetchJson<TopicRunResponse>(`/api/topic-runs/${topicRunId}`);
 }
 
 export function getTopicRunGraph(topicRunId: string): Promise<TopicRunGraphResponse> {

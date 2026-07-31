@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, JSON, Numeric, Text, UniqueConstraint, text
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Index, Integer, Numeric, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -93,6 +93,7 @@ class TopicRunRawItem(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     raw_item_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("raw_items.id"), nullable=False)
     relevance_score: Mapped[float] = mapped_column(Numeric, nullable=False, default=0, server_default=text("0"))
     discovery_query: Mapped[str | None] = mapped_column(Text)
+    discovery_metadata: Mapped[dict | None] = mapped_column(JSON)
     source_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("sources.id"), nullable=False)
 
     topic_run: Mapped["TopicRun"] = relationship(back_populates="raw_items")

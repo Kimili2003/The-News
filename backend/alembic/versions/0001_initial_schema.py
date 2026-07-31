@@ -4,10 +4,12 @@ Revision ID: 0001_initial_schema
 Revises:
 Create Date: 2026-06-03
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0001_initial_schema"
 down_revision: str | None = None
@@ -75,7 +77,9 @@ support_type = sa.Enum(
     native_enum=False,
     create_constraint=True,
 )
-community_platform = sa.Enum("hackernews", "reddit", "github", "x", "forum", name="community_platform", native_enum=False, create_constraint=True)
+community_platform = sa.Enum(
+    "hackernews", "reddit", "github", "x", "forum", name="community_platform", native_enum=False, create_constraint=True
+)
 sentiment = sa.Enum("positive", "negative", "mixed", "neutral", name="sentiment", native_enum=False, create_constraint=True)
 watchlist_target_type = sa.Enum(
     "entity",

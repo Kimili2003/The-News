@@ -4,10 +4,12 @@ Revision ID: 0003_source_aware_ingestion
 Revises: 0002_source_intelligence_layer
 Create Date: 2026-06-04
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0003_source_aware_ingestion"
 down_revision: str | None = "0002_source_intelligence_layer"
@@ -15,8 +17,12 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 pipeline_job_type = sa.Enum("fetch_sources", name="pipeline_job_type", native_enum=False, create_constraint=True)
-pipeline_run_status = sa.Enum("queued", "running", "succeeded", "failed", "partial", name="pipeline_run_status", native_enum=False, create_constraint=True)
-pipeline_step_status = sa.Enum("pending", "running", "succeeded", "failed", "skipped", name="pipeline_step_status", native_enum=False, create_constraint=True)
+pipeline_run_status = sa.Enum(
+    "queued", "running", "succeeded", "failed", "partial", name="pipeline_run_status", native_enum=False, create_constraint=True
+)
+pipeline_step_status = sa.Enum(
+    "pending", "running", "succeeded", "failed", "skipped", name="pipeline_step_status", native_enum=False, create_constraint=True
+)
 raw_item_review_status = sa.Enum(
     "pending",
     "reviewed",

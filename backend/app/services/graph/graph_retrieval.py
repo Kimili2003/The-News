@@ -117,7 +117,17 @@ def _claim_support_check(db: Session, query_type: GraphRetrievalQueryType, paylo
     limitations = []
     if not evidence_paths:
         limitations.append("No stored support or primary_evidence path exists for this claim.")
-    return _finalize(db, query_type, payload, nodes, edges, evidence_paths=evidence_paths, source_paths=source_paths, limitations=limitations, trace_steps=["claim->supporting evidence->source->registry"])
+    return _finalize(
+        db,
+        query_type,
+        payload,
+        nodes,
+        edges,
+        evidence_paths=evidence_paths,
+        source_paths=source_paths,
+        limitations=limitations,
+        trace_steps=["claim->supporting evidence->source->registry"],
+    )
 
 
 def _contradiction_check(db: Session, query_type: GraphRetrievalQueryType, payload: dict) -> dict:
@@ -131,7 +141,11 @@ def _contradiction_check(db: Session, query_type: GraphRetrievalQueryType, paylo
     else:
         event_node = _event_node(db, payload)
         if event_node is not None:
-            event_edges = db.query(GraphEdge).filter(GraphEdge.source_node_id == event_node.id, GraphEdge.edge_type == GraphEdgeType.event_has_claim).all()
+            event_edges = (
+                db.query(GraphEdge)
+                .filter(GraphEdge.source_node_id == event_node.id, GraphEdge.edge_type == GraphEdgeType.event_has_claim)
+                .all()
+            )
             nodes.append(event_node)
             edges.extend(event_edges)
             claim_nodes = [edge.target_node for edge in event_edges]
@@ -144,7 +158,16 @@ def _contradiction_check(db: Session, query_type: GraphRetrievalQueryType, paylo
             edges.extend(path_edges)
             evidence_paths.append(path_payload(path_edges, path_nodes, label="contradicting_evidence_path"))
     limitations = [] if evidence_paths else ["No stored contradiction evidence path exists for this graph query."]
-    return _finalize(db, query_type, payload, nodes, edges, evidence_paths=evidence_paths, limitations=limitations, trace_steps=["claim/event->contradicting evidence->source"])
+    return _finalize(
+        db,
+        query_type,
+        payload,
+        nodes,
+        edges,
+        evidence_paths=evidence_paths,
+        limitations=limitations,
+        trace_steps=["claim/event->contradicting evidence->source"],
+    )
 
 
 def _source_comparison(db: Session, query_type: GraphRetrievalQueryType, payload: dict) -> dict:
@@ -169,7 +192,11 @@ def _source_comparison(db: Session, query_type: GraphRetrievalQueryType, payload
             )
             .all()
         )
-        registry_edges = db.query(GraphEdge).filter(GraphEdge.source_node_id.in_(node_ids), GraphEdge.edge_type == GraphEdgeType.source_has_registry).all()
+        registry_edges = (
+            db.query(GraphEdge)
+            .filter(GraphEdge.source_node_id.in_(node_ids), GraphEdge.edge_type == GraphEdgeType.source_has_registry)
+            .all()
+        )
         edges.extend(registry_edges)
         nodes.extend([edge.target_node for edge in edges])
     source_paths = [path_payload([edge], [edge.source_node, edge.target_node], label=edge.edge_type.value) for edge in edges]
@@ -178,14 +205,27 @@ def _source_comparison(db: Session, query_type: GraphRetrievalQueryType, payload
         limitations.append("One or more requested sources do not have graph source nodes.")
     if not source_paths:
         limitations.append("No stored source relationship or registry paths were found for the requested sources.")
-    return _finalize(db, query_type, payload, nodes, edges, source_paths=source_paths, limitations=limitations, trace_steps=["source->source relationship/source registry"])
+    return _finalize(
+        db,
+        query_type,
+        payload,
+        nodes,
+        edges,
+        source_paths=source_paths,
+        limitations=limitations,
+        trace_steps=["source->source relationship/source registry"],
+    )
 
 
 def _related_event_lookup(db: Session, query_type: GraphRetrievalQueryType, payload: dict) -> dict:
     event_node = _event_node(db, payload)
     if event_node is None:
         return _finalize(db, query_type, payload, [], [], limitations=["No graph event node exists for the requested event."])
-    edges = db.query(GraphEdge).filter(GraphEdge.source_node_id == event_node.id, GraphEdge.edge_type == GraphEdgeType.event_related_to_event).all()
+    edges = (
+        db.query(GraphEdge)
+        .filter(GraphEdge.source_node_id == event_node.id, GraphEdge.edge_type == GraphEdgeType.event_related_to_event)
+        .all()
+    )
     nodes = [event_node] + [edge.target_node for edge in edges]
     limitations = [] if edges else ["No structured related-event edge exists for this event."]
     return _finalize(db, query_type, payload, nodes, edges, limitations=limitations, trace_steps=["event->related event"])
@@ -196,36 +236,68 @@ def _entity_event_history(db: Session, query_type: GraphRetrievalQueryType, payl
     entity_node = node_by_ref(db, GraphNodeType.entity, entity_id) if entity_id else None
     if entity_node is None:
         return _finalize(db, query_type, payload, [], [], limitations=["No graph entity node exists for the requested entity."])
-    event_edges = db.query(GraphEdge).filter(GraphEdge.target_node_id == entity_node.id, GraphEdge.edge_type == GraphEdgeType.event_involves_entity).all()
+    event_edges = (
+        db.query(GraphEdge)
+        .filter(GraphEdge.target_node_id == entity_node.id, GraphEdge.edge_type == GraphEdgeType.event_involves_entity)
+        .all()
+    )
     event_nodes = [edge.source_node for edge in event_edges]
     nodes = [entity_node] + event_nodes
     limitations = [] if event_edges else ["No event history edges are stored for this entity."]
     evidence_paths = [path_payload([edge], [edge.source_node, entity_node], label="entity_event_history_path") for edge in event_edges]
-    return _finalize(db, query_type, payload, nodes, event_edges, evidence_paths=evidence_paths, limitations=limitations, trace_steps=["entity<-event"])
+    return _finalize(
+        db, query_type, payload, nodes, event_edges, evidence_paths=evidence_paths, limitations=limitations, trace_steps=["entity<-event"]
+    )
 
 
 def _evidence_gap_explanation(db: Session, query_type: GraphRetrievalQueryType, payload: dict) -> dict:
     claim_node = _claim_node(db, payload)
     if claim_node is None:
         return _finalize(db, query_type, payload, [], [], limitations=["No graph claim node exists for the requested claim."])
-    gap_edges = db.query(GraphEdge).filter(GraphEdge.source_node_id == claim_node.id, GraphEdge.edge_type == GraphEdgeType.claim_has_evidence_gap).all()
+    gap_edges = (
+        db.query(GraphEdge)
+        .filter(GraphEdge.source_node_id == claim_node.id, GraphEdge.edge_type == GraphEdgeType.claim_has_evidence_gap)
+        .all()
+    )
     nodes = [claim_node] + [edge.target_node for edge in gap_edges]
     evidence_paths = [path_payload([edge], [claim_node, edge.target_node], label="evidence_gap_path") for edge in gap_edges]
     limitations = [] if gap_edges else ["No stored evidence gap path exists for this claim."]
-    return _finalize(db, query_type, payload, nodes, gap_edges, evidence_paths=evidence_paths, limitations=limitations, trace_steps=["claim->evidence gap"])
+    return _finalize(
+        db,
+        query_type,
+        payload,
+        nodes,
+        gap_edges,
+        evidence_paths=evidence_paths,
+        limitations=limitations,
+        trace_steps=["claim->evidence gap"],
+    )
 
 
 def _community_signal_trace(db: Session, query_type: GraphRetrievalQueryType, payload: dict) -> dict:
     event_node = _event_node(db, payload)
     if event_node is None:
         return _finalize(db, query_type, payload, [], [], limitations=["No graph event node exists for the requested event."])
-    signal_edges = db.query(GraphEdge).filter(GraphEdge.source_node_id == event_node.id, GraphEdge.edge_type == GraphEdgeType.event_has_community_signal).all()
+    signal_edges = (
+        db.query(GraphEdge)
+        .filter(GraphEdge.source_node_id == event_node.id, GraphEdge.edge_type == GraphEdgeType.event_has_community_signal)
+        .all()
+    )
     nodes = [event_node] + [edge.target_node for edge in signal_edges]
     evidence_paths = [path_payload([edge], [event_node, edge.target_node], label="community_signal_path") for edge in signal_edges]
     limitations = ["Community signal paths cannot confirm facts."]
     if not signal_edges:
         limitations.append("No stored community signal path exists for this event.")
-    return _finalize(db, query_type, payload, nodes, signal_edges, evidence_paths=evidence_paths, limitations=limitations, trace_steps=["event->community signal"])
+    return _finalize(
+        db,
+        query_type,
+        payload,
+        nodes,
+        signal_edges,
+        evidence_paths=evidence_paths,
+        limitations=limitations,
+        trace_steps=["event->community signal"],
+    )
 
 
 def graph_neighborhood(db: Session, node_type: GraphNodeType, ref_id: UUID, *, depth: int = 1) -> dict:

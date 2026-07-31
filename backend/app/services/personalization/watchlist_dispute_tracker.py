@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 from app.api.serializers import claim_item
 from app.models import Claim
 from app.models.enums import ClaimStatus, WatchlistMatchedObjectType
-from app.services.personalization.watchlist_matcher import claim_ids_for_watchlist, reasons_for_object
 from app.services.data_origin_guard import claim_lineage_allowed
+from app.services.personalization.watchlist_matcher import claim_ids_for_watchlist, reasons_for_object
 
 DISPUTED_STATUSES = {ClaimStatus.disputed, ClaimStatus.contradicted, ClaimStatus.false}
 

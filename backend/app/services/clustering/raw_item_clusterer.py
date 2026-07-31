@@ -167,13 +167,17 @@ def root_source_id(raw_item: RawItem) -> UUID:
     if not source:
         return raw_item.source_id
     for relationship in source.source_relationships:
-        if relationship.relationship_type in {
-            SourceRelationshipType.derived_from,
-            SourceRelationshipType.republished_from,
-            SourceRelationshipType.syndicated_from,
-            SourceRelationshipType.copies,
-            SourceRelationshipType.same_owner,
-        } and relationship.root_source_id:
+        if (
+            relationship.relationship_type
+            in {
+                SourceRelationshipType.derived_from,
+                SourceRelationshipType.republished_from,
+                SourceRelationshipType.syndicated_from,
+                SourceRelationshipType.copies,
+                SourceRelationshipType.same_owner,
+            }
+            and relationship.root_source_id
+        ):
             return relationship.root_source_id
     return raw_item.source_id
 

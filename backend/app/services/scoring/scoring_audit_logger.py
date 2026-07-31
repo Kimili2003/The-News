@@ -1,9 +1,7 @@
-from datetime import datetime
-
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.models import PipelineRunStatus, PipelineStepStatus, ScoringRun, ScoringRunStep
-
 
 STATUS_ALIASES = {
     PipelineRunStatus.queued: "pending",
@@ -27,7 +25,7 @@ def create_run(db: Session, *, target_type: str, target_id=None, metadata: dict 
         target_type=target_type,
         target_id=target_id,
         status=PipelineRunStatus.running,
-        started_at=datetime.utcnow(),
+        started_at=utc_now(),
         scoring_metadata=metadata,
     )
     db.add(run)
@@ -49,8 +47,8 @@ def add_step(
         scoring_run_id=run.id,
         step_name=step_name,
         status=status,
-        started_at=datetime.utcnow(),
-        finished_at=datetime.utcnow(),
+        started_at=utc_now(),
+        finished_at=utc_now(),
         items_processed=items_processed,
         error_message=error_message,
         step_metadata=metadata,
@@ -69,7 +67,7 @@ def finish_run(
     error_message: str | None = None,
 ) -> ScoringRun:
     run.status = status
-    run.finished_at = datetime.utcnow()
+    run.finished_at = utc_now()
     run.claims_scored = claims_scored
     run.events_updated = events_updated
     run.error_message = error_message

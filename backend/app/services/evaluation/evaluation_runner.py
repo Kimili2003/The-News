@@ -1,7 +1,6 @@
-from datetime import datetime
-
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.models import EvaluationResult, EvaluationRun, EvaluationSample, EvaluationSampleStatus, EvaluationSampleType, PipelineRunStatus
 from app.services.evaluation.ask_answer_evaluator import evaluate_ask_answer
 from app.services.evaluation.citation_evaluator import evaluate_citations
@@ -14,7 +13,9 @@ from app.services.evaluation.source_policy_evaluator import evaluate_source_poli
 
 
 def run_evaluation(db: Session, *, run_type: str = "full", sample_limit: int = 20) -> EvaluationRun:
-    run = EvaluationRun(run_type=run_type, status=PipelineRunStatus.running, started_at=datetime.utcnow(), run_metadata={"step": "step10_evaluation"})
+    run = EvaluationRun(
+        run_type=run_type, status=PipelineRunStatus.running, started_at=utc_now(), run_metadata={"step": "step10_evaluation"}
+    )
     db.add(run)
     db.flush()
     try:
@@ -28,12 +29,12 @@ def run_evaluation(db: Session, *, run_type: str = "full", sample_limit: int = 2
         run.pass_count = sum(1 for result in results if result.passed)
         run.fail_count = sum(1 for result in results if not result.passed)
         run.status = PipelineRunStatus.succeeded if run.fail_count == 0 else PipelineRunStatus.partial
-        run.finished_at = datetime.utcnow()
+        run.finished_at = utc_now()
         run.run_metadata = {**(run.run_metadata or {}), "samplingExplanation": explanation}
         db.flush()
     except Exception as exc:
         run.status = PipelineRunStatus.failed
-        run.finished_at = datetime.utcnow()
+        run.finished_at = utc_now()
         run.error_message = str(exc)
         db.flush()
         raise
@@ -63,7 +64,9 @@ def evaluate_sample(db: Session, sample: EvaluationSample) -> list[EvaluationRes
     return results
 
 
-def run_manual_review(db: Session, sample: EvaluationSample, *, metric_name: str, score: float, passed: bool, notes: str | None, metadata: dict | None) -> EvaluationResult:
+def run_manual_review(
+    db: Session, sample: EvaluationSample, *, metric_name: str, score: float, passed: bool, notes: str | None, metadata: dict | None
+) -> EvaluationResult:
     result = EvaluationResult(
         sample_id=sample.id,
         metric_name=metric_name,
@@ -75,11 +78,10 @@ def run_manual_review(db: Session, sample: EvaluationSample, *, metric_name: str
     )
     db.add(result)
     sample.status = EvaluationSampleStatus.reviewed
-    sample.reviewed_at = datetime.utcnow()
+    sample.reviewed_at = utc_now()
     db.flush()
     return result
 
 
 def run_audit(db: Session) -> list:
     return run_qa_audit(db)
-

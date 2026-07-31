@@ -61,9 +61,15 @@ def _confidence_signal(db: Session, retrieval: dict, claims: list) -> tuple[dict
         confidence_score = number(latest.confidence_score)
         signal_score = number(latest.signal_score)
         confidence_explanation = "; ".join(latest.reasons_json or latest.limitations_json or ["Stored score explanation retrieved."])
-        signal_explanation = "; ".join((latest.components_json or {}).get("signal_reasons", []) or latest.reasons_json or ["Stored signal score explanation retrieved."])
+        signal_explanation = "; ".join(
+            (latest.components_json or {}).get("signal_reasons", [])
+            or latest.reasons_json
+            or ["Stored signal score explanation retrieved."]
+        )
     else:
-        confidence_score = mean([number(claim.confidence_score) for claim in claims]) if claims else (number(event.confidence_score) if event else 0.0)
+        confidence_score = (
+            mean([number(claim.confidence_score) for claim in claims]) if claims else (number(event.confidence_score) if event else 0.0)
+        )
         signal_score = number(event.signal_score) if event else 0.0
         confidence_explanation = "Derived from retrieved claim/event confidence scores."
         signal_explanation = "Derived from retrieved event signal score; signal is not confidence."
@@ -73,7 +79,9 @@ def _confidence_signal(db: Session, retrieval: dict, claims: list) -> tuple[dict
     )
 
 
-def _initial_direct_answer_mode(query_type: AskQueryType, supporting: list, contradicting: list, mentions: list, context: list, gaps: list, limitations: list[str]) -> DirectAnswerMode:
+def _initial_direct_answer_mode(
+    query_type: AskQueryType, supporting: list, contradicting: list, mentions: list, context: list, gaps: list, limitations: list[str]
+) -> DirectAnswerMode:
     if query_type == AskQueryType.community_signal_trace:
         return DirectAnswerMode.signal_only
     if not supporting and (mentions or context):

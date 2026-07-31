@@ -21,4 +21,3 @@ def list_evidence(claimId: UUID | None = Query(default=None), db: Session = Depe
 @router.get("/{evidence_id}", response_model=EvidenceDetailResponse)
 def get_evidence(evidence_id: UUID, db: Session = Depends(get_db)) -> dict:
     return evidence_service.get_evidence(db, evidence_id)
-

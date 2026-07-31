@@ -1,4 +1,3 @@
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func
@@ -6,6 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.errors import api_error
 from app.api.serializers import extraction_review_item, extraction_run_item
+from app.core.time import utc_now
 from app.models import (
     Claim,
     ClaimEntity,
@@ -41,7 +41,9 @@ def _run_or_404(db: Session, run_id: UUID) -> ExtractionRun:
 def _review_item_or_404(db: Session, review_item_id: UUID) -> ExtractionReviewItem:
     item = db.get(ExtractionReviewItem, review_item_id)
     if item is None:
-        raise api_error(404, "EXTRACTION_REVIEW_ITEM_NOT_FOUND", "Extraction review item was not found.", {"reviewItemId": str(review_item_id)})
+        raise api_error(
+            404, "EXTRACTION_REVIEW_ITEM_NOT_FOUND", "Extraction review item was not found.", {"reviewItemId": str(review_item_id)}
+        )
     return item
 
 
@@ -67,7 +69,9 @@ def get_run(db: Session, run_id: UUID) -> dict:
 
 def get_run_results(db: Session, run_id: UUID) -> dict:
     _run_or_404(db, run_id)
-    items = db.query(ExtractionReviewItem).filter(ExtractionReviewItem.run_id == run_id).order_by(ExtractionReviewItem.created_at.asc()).all()
+    items = (
+        db.query(ExtractionReviewItem).filter(ExtractionReviewItem.run_id == run_id).order_by(ExtractionReviewItem.created_at.asc()).all()
+    )
     return {"extractionRunId": run_id, "items": [extraction_review_item(item) for item in items]}
 
 
@@ -115,7 +119,7 @@ def _find_approved_claim(db: Session, item: ExtractionReviewItem) -> Claim | Non
 
 def _approve_entity(db: Session, item: ExtractionReviewItem) -> None:
     payload = item.payload
-    raw_item = _raw_item(item)
+    _raw_item(item)
     entity = entity_resolver.resolve_entity(
         db,
         EntityCandidate(
@@ -145,7 +149,9 @@ def _approve_claim(db: Session, item: ExtractionReviewItem) -> None:
     payload = item.payload
     event_id = _event_id_from_payload(item)
     if event_id is None:
-        raise api_error(409, "CLAIM_REQUIRES_EVENT", "A claim review item needs an associated event before approval.", {"reviewItemId": str(item.id)})
+        raise api_error(
+            409, "CLAIM_REQUIRES_EVENT", "A claim review item needs an associated event before approval.", {"reviewItemId": str(item.id)}
+        )
     existing = db.query(Claim).filter(Claim.event_id == event_id, func.lower(Claim.text) == payload["text"].lower()).first()
     if existing is None:
         existing = Claim(
@@ -170,7 +176,12 @@ def _approve_claim(db: Session, item: ExtractionReviewItem) -> None:
 def _approve_evidence_link(db: Session, item: ExtractionReviewItem) -> None:
     claim = _find_approved_claim(db, item)
     if claim is None:
-        raise api_error(409, "EVIDENCE_LINK_REQUIRES_APPROVED_CLAIM", "Approve the matching claim candidate before approving evidence.", {"reviewItemId": str(item.id)})
+        raise api_error(
+            409,
+            "EVIDENCE_LINK_REQUIRES_APPROVED_CLAIM",
+            "Approve the matching claim candidate before approving evidence.",
+            {"reviewItemId": str(item.id)},
+        )
     payload = item.payload
     raw_item = _raw_item(item)
     evidence = Evidence(
@@ -214,7 +225,10 @@ def _approve_gap(db: Session, item: ExtractionReviewItem) -> None:
 def _approve_contradiction(db: Session, item: ExtractionReviewItem) -> None:
     claim = _find_approved_claim(db, item)
     if claim is None:
-        item.extraction_metadata = {"approvedWithoutClaimPersistence": True, "reviewNote": "Contradiction is visible but no matching approved claim exists yet."}
+        item.extraction_metadata = {
+            "approvedWithoutClaimPersistence": True,
+            "reviewNote": "Contradiction is visible but no matching approved claim exists yet.",
+        }
         return
     gap = EvidenceGap(
         claim_id=claim.id,
@@ -249,7 +263,7 @@ def approve_review_item(db: Session, review_item_id: UUID, reviewer_notes: str |
 
     item.status = ExtractionReviewStatus.approved
     item.reviewer_notes = reviewer_notes
-    item.approved_at = datetime.utcnow()
+    item.approved_at = utc_now()
     db.commit()
     db.refresh(item)
     return {"reviewItem": extraction_review_item(item)}
@@ -259,7 +273,7 @@ def reject_review_item(db: Session, review_item_id: UUID, reviewer_notes: str | 
     item = _review_item_or_404(db, review_item_id)
     item.status = ExtractionReviewStatus.rejected
     item.reviewer_notes = reviewer_notes
-    item.rejected_at = datetime.utcnow()
+    item.rejected_at = utc_now()
     db.commit()
     db.refresh(item)
     return {"reviewItem": extraction_review_item(item)}
@@ -269,7 +283,7 @@ def request_revision(db: Session, review_item_id: UUID, reviewer_notes: str | No
     item = _review_item_or_404(db, review_item_id)
     item.status = ExtractionReviewStatus.needs_revision
     item.reviewer_notes = reviewer_notes
-    item.revised_at = datetime.utcnow()
+    item.revised_at = utc_now()
     db.commit()
     db.refresh(item)
     return {"reviewItem": extraction_review_item(item)}

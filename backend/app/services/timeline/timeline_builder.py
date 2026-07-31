@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from sqlalchemy.orm import Session
 
+from app.core.time import as_utc, utc_now
 from app.models import (
     ClaimStatus,
-    ClaimType,
-    CommunitySignal,
     Event,
     EvidenceGapStatus,
     SourceType,
@@ -30,11 +27,13 @@ GENERATED_TYPES = {
 
 
 def rebuild_event_timeline(db: Session, event: Event) -> list[TimelineItem]:
-    db.query(TimelineItem).filter(TimelineItem.event_id == event.id, TimelineItem.timeline_type.in_(GENERATED_TYPES)).delete(synchronize_session=False)
+    db.query(TimelineItem).filter(TimelineItem.event_id == event.id, TimelineItem.timeline_type.in_(GENERATED_TYPES)).delete(
+        synchronize_session=False
+    )
     items: list[TimelineItem] = []
     raw_items = [link.raw_item for link in event.event_items if link.raw_item]
     if raw_items:
-        first = min(raw_items, key=lambda raw: raw.published_at or raw.fetched_at or raw.created_at)
+        first = min(raw_items, key=lambda raw: as_utc(_raw_time(raw)))
         items.append(
             _item(
                 event,
@@ -48,17 +47,56 @@ def rebuild_event_timeline(db: Session, event: Event) -> list[TimelineItem]:
         )
         media = _first_raw_by_source_type(raw_items, {SourceType.news, SourceType.academic})
         if media:
-            items.append(_item(event, "media_report", _raw_time(media), f"Media or independent report published: {media.title}", media.source_id, media.id, None, None, event.confidence_score))
+            items.append(
+                _item(
+                    event,
+                    "media_report",
+                    _raw_time(media),
+                    f"Media or independent report published: {media.title}",
+                    media.source_id,
+                    media.id,
+                    None,
+                    None,
+                    event.confidence_score,
+                )
+            )
         official = _first_raw_by_source_type(raw_items, {SourceType.official, SourceType.company, SourceType.government})
         if official:
-            items.append(_item(event, "official_statement", _raw_time(official), f"Official statement published: {official.title}", official.source_id, official.id, None, None, event.confidence_score))
+            items.append(
+                _item(
+                    event,
+                    "official_statement",
+                    _raw_time(official),
+                    f"Official statement published: {official.title}",
+                    official.source_id,
+                    official.id,
+                    None,
+                    None,
+                    event.confidence_score,
+                )
+            )
         follow_up = _first_follow_up(raw_items)
         if follow_up:
-            items.append(_item(event, "follow_up", _raw_time(follow_up), f"Follow-up source item published: {follow_up.title}", follow_up.source_id, follow_up.id, None, None, event.confidence_score))
+            items.append(
+                _item(
+                    event,
+                    "follow_up",
+                    _raw_time(follow_up),
+                    f"Follow-up source item published: {follow_up.title}",
+                    follow_up.source_id,
+                    follow_up.id,
+                    None,
+                    None,
+                    event.confidence_score,
+                )
+            )
 
     signals = [signal for signal in event.community_signals if signal.first_seen_at or signal.created_at]
     if signals:
-        signal = min(signals, key=lambda item: item.first_seen_at or item.created_at)
+        signal = min(
+            signals,
+            key=lambda item: as_utc(item.first_seen_at or item.created_at),
+        )
         items.append(
             _item(
                 event,
@@ -79,7 +117,11 @@ def rebuild_event_timeline(db: Session, event: Event) -> list[TimelineItem]:
                 timeline_type = "confirmation"
                 description = f"Claim confirmed: {claim.text}"
             elif evidence.support_type == SupportType.contradicts:
-                timeline_type = "denial" if evidence.source and evidence.source.source_type in {SourceType.official, SourceType.company, SourceType.government} else "contradiction"
+                timeline_type = (
+                    "denial"
+                    if evidence.source and evidence.source.source_type in {SourceType.official, SourceType.company, SourceType.government}
+                    else "contradiction"
+                )
                 description = f"Contradictory evidence found: {claim.text}"
             else:
                 continue
@@ -113,12 +155,12 @@ def rebuild_event_timeline(db: Session, event: Event) -> list[TimelineItem]:
         _item(
             event,
             "status_change",
-            event.updated_at or datetime.utcnow(),
+            event.updated_at or utc_now(),
             f"Lifecycle status is {event.status.value}.",
             confidence_score=event.confidence_score,
         )
     )
-    items.sort(key=lambda item: item.happened_at or item.created_at)
+    items.sort(key=lambda item: as_utc(item.happened_at or item.created_at))
     db.add_all(items)
     db.flush()
     return items
@@ -137,7 +179,7 @@ def _item(
 ) -> TimelineItem:
     return TimelineItem(
         event_id=event.id,
-        happened_at=happened_at,
+        happened_at=as_utc(happened_at),
         description=description,
         source_id=source_id,
         raw_item_id=raw_item_id,
@@ -155,9 +197,9 @@ def _raw_time(raw_item):
 
 def _first_raw_by_source_type(raw_items, source_types):
     matching = [raw for raw in raw_items if raw.source_type in source_types]
-    return min(matching, key=_raw_time) if matching else None
+    return min(matching, key=lambda raw: as_utc(_raw_time(raw))) if matching else None
 
 
 def _first_follow_up(raw_items):
     matching = [raw for raw in raw_items if any(term in (raw.title or "").lower() for term in ["follow", "update", "resolved", "response"])]
-    return min(matching, key=_raw_time) if matching else None
+    return min(matching, key=lambda raw: as_utc(_raw_time(raw))) if matching else None

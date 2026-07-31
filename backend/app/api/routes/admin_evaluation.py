@@ -1,4 +1,3 @@
-from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -6,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.api.errors import api_error
+from app.core.time import utc_now
 from app.models import (
     DataOrigin,
     EvaluationResult,
@@ -61,11 +61,15 @@ qa_router = APIRouter(prefix="/admin/qa", tags=["admin-qa"])
 @router.post("/runs", response_model=EvaluationRunResponse)
 def create_evaluation_run(payload: EvaluationRunRequest, db: Session = Depends(get_db)) -> dict:
     run = run_evaluation(db, run_type=payload.runType, sample_limit=payload.sampleLimit)
+    db.commit()
+    db.refresh(run)
     return {"evaluationRun": run_payload(run)}
 
 
 @router.get("/runs", response_model=EvaluationRunListResponse)
-def list_evaluation_runs(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)) -> dict:
+def list_evaluation_runs(
+    limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)
+) -> dict:
     query = db.query(EvaluationRun)
     total = query.count()
     runs = query.order_by(EvaluationRun.started_at.desc()).offset(offset).limit(limit).all()
@@ -82,8 +86,10 @@ def get_evaluation_run(run_id: UUID, db: Session = Depends(get_db)) -> dict:
 
 @router.post("/samples/generate", response_model=SampleGenerationResponse)
 def generate_samples(payload: SampleGenerateRequest, db: Session = Depends(get_db)) -> dict:
-    samples, explanation = EvaluationSampler(db, data_origin=payload.dataOrigin, real_only=payload.realOnly).generate(sample_types=payload.sampleTypes, limit=payload.limit)
-    db.flush()
+    samples, explanation = EvaluationSampler(db, data_origin=payload.dataOrigin, real_only=payload.realOnly).generate(
+        sample_types=payload.sampleTypes, limit=payload.limit
+    )
+    db.commit()
     return {"items": [sample_payload(sample) for sample in samples], "explanation": explanation}
 
 
@@ -101,11 +107,13 @@ def create_real_data_trial(payload: RealDataTrialRequest | None = None, db: Sess
     fetched = latest_fetch.fetched_count if latest_fetch else 0
     duplicates = latest_fetch.duplicate_count if latest_fetch else 0
     duplicate_rate = (duplicates / fetched) if fetched else 0
-    critical_findings = db.query(QAFinding).filter(QAFinding.status == QAFindingStatus.open, QAFinding.severity == QAFindingSeverity.critical).count()
+    critical_findings = (
+        db.query(QAFinding).filter(QAFinding.status == QAFindingStatus.open, QAFinding.severity == QAFindingSeverity.critical).count()
+    )
     trial = RealDataTrial(
         status=PipelineRunStatus.succeeded,
-        started_at=datetime.utcnow(),
-        finished_at=datetime.utcnow(),
+        started_at=utc_now(),
+        finished_at=utc_now(),
         source_count=len(request.sourceIds) if request.sourceIds else db.query(Source).count(),
         raw_items_inserted=db.query(RawItem).filter(RawItem.data_origin == DataOrigin.real_ingestion).count(),
         duplicate_rate=duplicate_rate,
@@ -113,9 +121,15 @@ def create_real_data_trial(payload: RealDataTrialRequest | None = None, db: Sess
         claim_support_accuracy=_average_metric(db, ["claim_support_accuracy"]),
         citation_correctness=_average_metric(db, ["citation_correctness"]),
         unsupported_inference_rate=_average_metric(db, ["unsupported_inference_rate", "unsupported_claim_rate", "unsupported_answer_rate"]),
-        community_signal_as_fact_count=db.query(QAFinding).filter(QAFinding.category == QAFindingCategory.community_signal_as_fact, QAFinding.status == QAFindingStatus.open).count(),
-        fake_graph_path_count=db.query(QAFinding).filter(QAFinding.category == QAFindingCategory.graph_path_invalid, QAFinding.status == QAFindingStatus.open).count(),
-        ask_ai_unsupported_answer_count=db.query(QAFinding).filter(QAFinding.category == QAFindingCategory.ask_hallucination, QAFinding.status == QAFindingStatus.open).count(),
+        community_signal_as_fact_count=db.query(QAFinding)
+        .filter(QAFinding.category == QAFindingCategory.community_signal_as_fact, QAFinding.status == QAFindingStatus.open)
+        .count(),
+        fake_graph_path_count=db.query(QAFinding)
+        .filter(QAFinding.category == QAFindingCategory.graph_path_invalid, QAFinding.status == QAFindingStatus.open)
+        .count(),
+        ask_ai_unsupported_answer_count=db.query(QAFinding)
+        .filter(QAFinding.category == QAFindingCategory.ask_hallucination, QAFinding.status == QAFindingStatus.open)
+        .count(),
         critical_findings_count=critical_findings,
         trial_metadata={
             "sampleLimit": request.sampleLimit,
@@ -131,7 +145,9 @@ def create_real_data_trial(payload: RealDataTrialRequest | None = None, db: Sess
 
 
 @router.get("/real-data-trials", response_model=RealDataTrialListResponse)
-def list_real_data_trials(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)) -> dict:
+def list_real_data_trials(
+    limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)
+) -> dict:
     query = db.query(RealDataTrial)
     total = query.count()
     trials = query.order_by(RealDataTrial.started_at.desc()).offset(offset).limit(limit).all()
@@ -174,12 +190,13 @@ def patch_sample(sample_id: UUID, payload: EvaluationSamplePatchRequest, db: Ses
     if payload.status is not None:
         sample.status = payload.status
         if payload.status in {"reviewed", "passed", "failed", "needs_fix", "ignored"}:
-            sample.reviewed_at = datetime.utcnow()
+            sample.reviewed_at = utc_now()
     if payload.assignedTo is not None:
         sample.assigned_to = payload.assignedTo
     if payload.metadata is not None:
         sample.sample_metadata = payload.metadata
-    db.flush()
+    db.commit()
+    db.refresh(sample)
     return {"sample": sample_payload(sample)}
 
 
@@ -188,8 +205,18 @@ def review_sample(sample_id: UUID, payload: EvaluationReviewRequest, db: Session
     sample = db.get(EvaluationSample, sample_id)
     if sample is None:
         raise api_error(404, "EVALUATION_SAMPLE_NOT_FOUND", "Evaluation sample was not found.", {"sampleId": str(sample_id)})
-    result = run_manual_review(db, sample, metric_name=payload.metricName, score=payload.score, passed=payload.passed, notes=payload.notes, metadata=payload.metadata)
+    result = run_manual_review(
+        db,
+        sample,
+        metric_name=payload.metricName,
+        score=payload.score,
+        passed=payload.passed,
+        notes=payload.notes,
+        metadata=payload.metadata,
+    )
     sample.status = payload.status
+    db.commit()
+    db.refresh(result)
     return {"result": result_payload(result)}
 
 
@@ -199,6 +226,7 @@ def evaluate_one_sample(sample_id: UUID, db: Session = Depends(get_db)) -> dict:
     if sample is None:
         raise api_error(404, "EVALUATION_SAMPLE_NOT_FOUND", "Evaluation sample was not found.", {"sampleId": str(sample_id)})
     results = evaluate_sample(db, sample)
+    db.commit()
     return {"items": [result_payload(result) for result in results], "limit": len(results), "offset": 0, "total": len(results)}
 
 
@@ -229,7 +257,9 @@ def metrics_summary(db: Session = Depends(get_db)) -> dict:
 
 
 @qa_router.get("/findings", response_model=QAFindingListResponse)
-def list_findings(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)) -> dict:
+def list_findings(
+    limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)
+) -> dict:
     query = db.query(QAFinding)
     total = query.count()
     findings = query.order_by(QAFinding.created_at.desc()).offset(offset).limit(limit).all()
@@ -252,14 +282,16 @@ def patch_finding(finding_id: UUID, payload: QAFindingPatchRequest, db: Session 
     if payload.status is not None:
         finding.status = payload.status
         if payload.status == QAFindingStatus.resolved:
-            finding.resolved_at = datetime.utcnow()
+            finding.resolved_at = utc_now()
     if payload.resolutionNotes is not None:
         finding.resolution_notes = payload.resolutionNotes
-    db.flush()
+    db.commit()
+    db.refresh(finding)
     return {"finding": finding_payload(finding)}
 
 
 @qa_router.post("/audit", response_model=QAFindingListResponse)
 def audit(db: Session = Depends(get_db)) -> dict:
     findings = run_audit(db)
+    db.commit()
     return {"items": [finding_payload(finding) for finding in findings], "limit": len(findings), "offset": 0, "total": len(findings)}

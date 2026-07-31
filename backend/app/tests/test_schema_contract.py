@@ -1,4 +1,3 @@
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -12,7 +11,6 @@ from app.schemas.community_signal import CommunitySignalCreate
 from app.schemas.event import EventCreate
 from app.schemas.evidence import EvidenceCreate
 from app.schemas.source import SourceCreate
-
 
 REQUIRED_TABLES = {
     "sources",
@@ -101,11 +99,11 @@ def test_canonical_model_names_exist_in_code() -> None:
         assert hasattr(models, model_name)
 
 
-def test_contract_mentions_canonical_model_names() -> None:
-    contract = Path(__file__).resolve().parents[3] / "docs" / "DATA_MODEL_CONTRACT.md"
-    text = contract.read_text()
+def test_canonical_models_are_registered_in_sqlalchemy_metadata() -> None:
     for model_name in CANONICAL_MODELS:
-        assert f"### {model_name}" in text
+        model = getattr(models, model_name)
+        assert model.__table__.metadata is Base.metadata
+        assert model.__tablename__ in Base.metadata.tables
 
 
 def test_enum_values_match_contract() -> None:
@@ -222,10 +220,17 @@ def test_enum_values_match_contract() -> None:
         "needs_review",
         "completed",
         "failed",
+        "cancelled",
         "partial_success",
     }
     assert {value.value for value in models.ExtractionReviewType} == {"entity", "claim", "evidence_link", "contradiction", "evidence_gap"}
-    assert {value.value for value in models.ExtractionReviewStatus} == {"pending", "approved", "rejected", "needs_revision", "auto_approved"}
+    assert {value.value for value in models.ExtractionReviewStatus} == {
+        "pending",
+        "approved",
+        "rejected",
+        "needs_revision",
+        "auto_approved",
+    }
     assert {value.value for value in models.EventCandidateReviewStatus} == {"pending", "approved", "rejected", "needs_revision", "merged"}
 
 
@@ -295,6 +300,12 @@ def test_step5_pipeline_and_raw_item_review_relationships_exist() -> None:
     pipeline_steps = Base.metadata.tables["pipeline_step_logs"]
     assert any(fk.column.table.name == "pipeline_runs" for fk in pipeline_steps.c.run_id.foreign_keys)
     assert any(fk.column.table.name == "sources" for fk in pipeline_steps.c.source_id.foreign_keys)
+
+
+def test_topic_run_raw_item_has_run_scoped_discovery_metadata() -> None:
+    binding = Base.metadata.tables["topic_run_raw_items"]
+    assert "discovery_metadata" in binding.c
+    assert binding.c.discovery_metadata.nullable
 
 
 def test_step6_extraction_review_relationships_exist() -> None:

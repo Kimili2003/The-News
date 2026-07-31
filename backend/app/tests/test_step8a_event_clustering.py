@@ -19,15 +19,10 @@ from app.models import (
     CommunitySignal,
     Entity,
     Event,
-    EventCandidate,
     EventCandidateReviewStatus,
     EventItem,
     EventStatus,
     Evidence,
-    EvidenceGap,
-    EvidenceGapSeverity,
-    EvidenceGapStatus,
-    EvidenceGapType,
     EvidenceIndependenceGroup,
     EvidenceLevel,
     IngestionMethod,
@@ -204,7 +199,16 @@ def test_same_event_clusters_correctly(db_session):
     event = staging_event(db_session)
     raw_one = raw(db_session, official, "Official Lab releases Model Z", text="Official Lab releases Model Z today.")
     raw_two = raw(db_session, news, "Official Lab releases Model Z", text="AI News reports Official Lab releases Model Z today.")
-    claim_with_evidence(db_session, event, raw_one, lab, "Official Lab released Model Z.", status=ClaimStatus.confirmed, confidence=90, support_type=SupportType.primary_evidence)
+    claim_with_evidence(
+        db_session,
+        event,
+        raw_one,
+        lab,
+        "Official Lab released Model Z.",
+        status=ClaimStatus.confirmed,
+        confidence=90,
+        support_type=SupportType.primary_evidence,
+    )
     claim_with_evidence(db_session, event, raw_two, lab, "Official Lab released Model Z.", status=ClaimStatus.supported, confidence=70)
 
     candidates = generate_event_candidates(db_session)
@@ -298,7 +302,15 @@ def test_lifecycle_requires_policy_valid_evidence_and_not_signal_alone(db_sessio
     event = staging_event(db_session)
     event.signal_score = 90
     forum_raw = raw(db_session, forum, "Community says Model Z shipped")
-    claim_with_evidence(db_session, event, forum_raw, lab, "Community says Model Z shipped.", claim_type=ClaimType.community_signal, support_type=SupportType.mentions)
+    claim_with_evidence(
+        db_session,
+        event,
+        forum_raw,
+        lab,
+        "Community says Model Z shipped.",
+        claim_type=ClaimType.community_signal,
+        support_type=SupportType.mentions,
+    )
     assert calculate_lifecycle_status(event).status == EventStatus.weak_signal
 
     official_raw = raw(db_session, official, "Official Lab confirms Model Z shipped")
@@ -337,9 +349,34 @@ def test_timeline_is_chronological_and_includes_required_types(db_session):
     event = staging_event(db_session)
     official_raw = raw(db_session, official, "Official Lab confirms Model Z", published_at=datetime(2026, 6, 2))
     denial_raw = raw(db_session, official, "Official Lab denies outage rumor", published_at=datetime(2026, 6, 3))
-    db_session.add_all([EventItem(event_id=event.id, raw_item_id=official_raw.id, relevance_score=95), EventItem(event_id=event.id, raw_item_id=denial_raw.id, relevance_score=80)])
-    claim_with_evidence(db_session, event, official_raw, lab, "Official Lab confirmed Model Z.", claim_type=ClaimType.verified_fact, status=ClaimStatus.confirmed, confidence=95, support_type=SupportType.primary_evidence)
-    claim_with_evidence(db_session, event, denial_raw, lab, "Official Lab denied the outage rumor.", claim_type=ClaimType.disputed_claim, status=ClaimStatus.contradicted, confidence=80, support_type=SupportType.contradicts)
+    db_session.add_all(
+        [
+            EventItem(event_id=event.id, raw_item_id=official_raw.id, relevance_score=95),
+            EventItem(event_id=event.id, raw_item_id=denial_raw.id, relevance_score=80),
+        ]
+    )
+    claim_with_evidence(
+        db_session,
+        event,
+        official_raw,
+        lab,
+        "Official Lab confirmed Model Z.",
+        claim_type=ClaimType.verified_fact,
+        status=ClaimStatus.confirmed,
+        confidence=95,
+        support_type=SupportType.primary_evidence,
+    )
+    claim_with_evidence(
+        db_session,
+        event,
+        denial_raw,
+        lab,
+        "Official Lab denied the outage rumor.",
+        claim_type=ClaimType.disputed_claim,
+        status=ClaimStatus.contradicted,
+        confidence=80,
+        support_type=SupportType.contradicts,
+    )
     db_session.add(
         CommunitySignal(
             event_id=event.id,
@@ -368,10 +405,22 @@ def test_candidate_approval_reject_and_unsafe_merge_guard(db_session):
     event = staging_event(db_session, "Existing production event")
     existing_raw = raw(db_session, official, "Official Lab releases Model Z")
     db_session.add(EventItem(event_id=event.id, raw_item_id=existing_raw.id, relevance_score=95))
-    claim_with_evidence(db_session, event, existing_raw, lab, "Official Lab released Model Z.", claim_type=ClaimType.verified_fact, status=ClaimStatus.confirmed, confidence=95, support_type=SupportType.primary_evidence)
+    claim_with_evidence(
+        db_session,
+        event,
+        existing_raw,
+        lab,
+        "Official Lab released Model Z.",
+        claim_type=ClaimType.verified_fact,
+        status=ClaimStatus.confirmed,
+        confidence=95,
+        support_type=SupportType.primary_evidence,
+    )
 
     candidate_raw = raw(db_session, official, "Official Lab buys a data center", published_at=datetime(2026, 6, 1) + timedelta(days=1))
-    candidate_claim = claim_with_evidence(db_session, staging_event(db_session), candidate_raw, lab, "Official Lab acquired a data center company.", confidence=70)
+    claim_with_evidence(
+        db_session, staging_event(db_session), candidate_raw, lab, "Official Lab acquired a data center company.", confidence=70
+    )
     candidate = generate_event_candidates(db_session)[0]
 
     with pytest.raises(Exception) as unsafe:
@@ -403,7 +452,17 @@ def test_step8a_apis_work(client):
     lab = entity(db, "Official API Lab")
     extraction_event = staging_event(db)
     api_raw = raw(db, official, "Official API Lab releases Model A")
-    claim_with_evidence(db, extraction_event, api_raw, lab, "Official API Lab released Model A.", claim_type=ClaimType.verified_fact, status=ClaimStatus.confirmed, confidence=95, support_type=SupportType.primary_evidence)
+    claim_with_evidence(
+        db,
+        extraction_event,
+        api_raw,
+        lab,
+        "Official API Lab released Model A.",
+        claim_type=ClaimType.verified_fact,
+        status=ClaimStatus.confirmed,
+        confidence=95,
+        support_type=SupportType.primary_evidence,
+    )
     db.commit()
 
     run_response = client.post("/api/admin/clustering/run", json={"limit": 20})

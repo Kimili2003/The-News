@@ -2,11 +2,15 @@ from app.services.ask.ask_schemas import AskAnswer, Citation, DirectAnswerMode
 from app.services.ask.citation_validator import CitationValidation
 
 
-def generate_answer(context: dict, direct_answer: DirectAnswerMode, validations: list[CitationValidation], uncertainties: list[str]) -> AskAnswer:
+def generate_answer(
+    context: dict, direct_answer: DirectAnswerMode, validations: list[CitationValidation], uncertainties: list[str]
+) -> AskAnswer:
     valid_support = [item for item in validations if item.usage_type == "supporting" and item.valid and item.citation]
     valid_contradictions = [item for item in validations if item.usage_type == "contradicting" and item.valid and item.citation]
     citations = [item.citation for item in valid_support + valid_contradictions if item.citation]
-    source_limitations = [item for item in context["limitations"] if "source" in item.lower() or "independent" in item.lower() or "policy" in item.lower()]
+    source_limitations = [
+        item for item in context["limitations"] if "source" in item.lower() or "independent" in item.lower() or "policy" in item.lower()
+    ]
     sections = [
         _direct_answer_section(direct_answer),
         _supported_claims_section(context, valid_support),
@@ -30,7 +34,11 @@ def generate_answer(context: dict, direct_answer: DirectAnswerMode, validations:
         signalScore=context["signal"]["score"],
         signalBand=context["signal"]["band"],
         claims=context["claims"],
-        supportingEvidence=[item for item in context["supportingEvidence"] if str(item["id"]) in {str(validation.evidence.id) for validation in valid_support}],
+        supportingEvidence=[
+            item
+            for item in context["supportingEvidence"]
+            if str(item["id"]) in {str(validation.evidence.id) for validation in valid_support}
+        ],
         contradictingEvidence=context["contradictingEvidence"],
         evidenceGaps=context["evidenceGaps"],
         sourceLimitations=source_limitations,
@@ -71,7 +79,11 @@ def _contradictions_section(context: dict, valid_contradictions: list[CitationVa
         return "Contradicting or Limiting Evidence\nNo contradicting evidence was retrieved."
     lines = []
     for item in context["contradictingEvidence"]:
-        prefix = "valid contradiction" if any(str(validation.evidence.id) == str(item["id"]) for validation in valid_contradictions) else "limiting evidence"
+        prefix = (
+            "valid contradiction"
+            if any(str(validation.evidence.id) == str(item["id"]) for validation in valid_contradictions)
+            else "limiting evidence"
+        )
         lines.append(f"- {prefix}: {item['evidenceText']}")
     return "Contradicting or Limiting Evidence\n" + "\n".join(lines)
 
@@ -79,7 +91,10 @@ def _contradictions_section(context: dict, valid_contradictions: list[CitationVa
 def _community_section(context: dict, direct_answer: DirectAnswerMode) -> str | None:
     community_evidence = [
         item
-        for item in context["supportingEvidence"] + context["contradictingEvidence"] + context["mentionsOnlyEvidence"] + context["contextEvidence"]
+        for item in context["supportingEvidence"]
+        + context["contradictingEvidence"]
+        + context["mentionsOnlyEvidence"]
+        + context["contextEvidence"]
         if item["source"]["sourceType"] in {"forum", "social"} or item["supportType"] in {"mentions", "context"}
     ]
     if not community_evidence and direct_answer != DirectAnswerMode.signal_only:

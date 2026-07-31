@@ -1,10 +1,11 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, JSON, String, Text, func, text
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
+from app.core.time import utc_now
 from app.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
 from app.models.enums import DataOrigin, RawItemReviewStatus, SourceType
 
@@ -39,7 +40,7 @@ class RawItem(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     raw_text: Mapped[str | None] = mapped_column(Text)
     author: Mapped[str | None] = mapped_column(Text)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, server_default=func.now(), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now(), nullable=False)
     language: Mapped[str] = mapped_column(String(16), nullable=False, default="en", server_default=text("'en'"))
     raw_hash: Mapped[str | None] = mapped_column(Text)
     canonical_url: Mapped[str | None] = mapped_column(Text)

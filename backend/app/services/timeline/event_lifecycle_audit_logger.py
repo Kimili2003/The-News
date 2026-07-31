@@ -1,14 +1,13 @@
-from datetime import datetime
-
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.models import Event, TimelineItem
 
 
 def log_lifecycle_transition(db: Session, event: Event, previous_status, result) -> TimelineItem:
     item = TimelineItem(
         event_id=event.id,
-        happened_at=datetime.utcnow(),
+        happened_at=utc_now(),
         description=f"Lifecycle status changed from {previous_status.value} to {result.status.value}.",
         confidence_score=event.confidence_score,
         timeline_type="status_change",

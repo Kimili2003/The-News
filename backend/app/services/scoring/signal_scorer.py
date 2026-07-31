@@ -4,7 +4,6 @@ from app.models import Claim, CommunitySignal
 from app.models.enums import ClaimType
 from app.services.scoring.scoring_schemas import SignalResult, clamp, score_band
 
-
 IMPORTANT_ENTITY_TYPES = {
     "company": 75,
     "model": 70,

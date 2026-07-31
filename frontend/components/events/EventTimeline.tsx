@@ -9,7 +9,9 @@ export function EventTimeline({ items }: { items: TimelineItem[] }) {
     <ol className="timeline-list">
       {ordered.map((item) => (
         <li key={item.id}>
-          <time>{item.happenedAt ? new Date(item.happenedAt).toLocaleDateString() : "Date unknown"}</time>
+          <time dateTime={validDateTime(item.happenedAt)}>
+            {formatDate(item.happenedAt)}
+          </time>
           <p>{item.description}</p>
           <span>Confidence Score {Math.round(item.confidenceScore)}</span>
           {item.sourceId ? <span>Source ID {item.sourceId}</span> : null}
@@ -19,3 +21,13 @@ export function EventTimeline({ items }: { items: TimelineItem[] }) {
   );
 }
 
+function validDateTime(value?: string | null) {
+  if (!value || Number.isNaN(Date.parse(value))) return undefined;
+  return value;
+}
+
+function formatDate(value?: string | null) {
+  if (!value) return "Date unknown";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Date unknown" : date.toLocaleDateString();
+}

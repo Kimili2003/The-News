@@ -1,14 +1,27 @@
+import re
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models import Claim, Event, Evidence, EvidenceGap, GraphEdge, GraphEdgeType, GraphNode, GraphNodeType, GraphRetrievalQueryType, ScoreExplanation, TimelineItem
+from app.models import (
+    Claim,
+    Event,
+    Evidence,
+    EvidenceGap,
+    GraphEdge,
+    GraphEdgeType,
+    GraphNode,
+    GraphNodeType,
+    GraphRetrievalQueryType,
+    ScoreExplanation,
+    TimelineItem,
+)
 from app.services.ask.ask_schemas import AskQueryType
 from app.services.ask.metadata_filter_builder import RetrievalFilters, claim_ids_for_filters, evidence_passes_filters
+from app.services.data_origin_guard import claim_lineage_allowed, event_lineage_allowed, query_without_dev_origins
 from app.services.graph.graph_context_builder import build_context as build_graph_context
 from app.services.graph.graph_retrieval import retrieve
-from app.services.graph.graph_traversal import edge_payload, node_by_ref, node_payload, path_payload
-from app.services.data_origin_guard import claim_lineage_allowed, event_lineage_allowed, query_without_dev_origins
+from app.services.graph.graph_traversal import node_by_ref, path_payload
 
 ASK_TO_GRAPH_QUERY = {
     AskQueryType.claim_support_check: GraphRetrievalQueryType.claim_support_check,
@@ -27,12 +40,59 @@ EVIDENCE_EDGE_USAGE = {
     GraphEdgeType.claim_contextualized_by_evidence: "context",
 }
 
+QUESTION_STOP_WORDS = {
+    "about",
+    "against",
+    "and",
+    "are",
+    "claim",
+    "claims",
+    "community",
+    "confirmed",
+    "contradiction",
+    "does",
+    "event",
+    "evidence",
+    "explain",
+    "for",
+    "from",
+    "has",
+    "have",
+    "how",
+    "into",
+    "is",
+    "missing",
+    "please",
+    "show",
+    "signal",
+    "source",
+    "sources",
+    "summarize",
+    "summary",
+    "support",
+    "supported",
+    "supports",
+    "the",
+    "this",
+    "what",
+    "where",
+    "which",
+    "why",
+    "with",
+}
+
 
 def retrieve_for_ask(db: Session, question: str, query_type: AskQueryType, filters: RetrievalFilters) -> dict:
-    _ = question
+    scoped_claim_ids = _question_scoped_claim_ids(db, question, filters)
     payload = _payload_for_graph(db, query_type, filters)
-    graph_results = _run_graph_queries(db, query_type, payload, filters)
-    claim_ids = _claim_ids_from_results(db, graph_results, filters)
+    graph_results = _run_graph_queries(
+        db,
+        query_type,
+        payload,
+        filters,
+        scoped_claim_ids,
+    )
+    claim_ids = _claim_ids_from_results(db, graph_results, scoped_claim_ids)
     evidence_paths = _claim_evidence_paths(db, claim_ids, filters)
     evidence_by_usage = {"supporting": [], "contradicting": [], "mentions_only": [], "context": []}
     graph_paths = []
@@ -89,7 +149,9 @@ def _payload_for_graph(db: Session, query_type: AskQueryType, filters: Retrieval
             return {"eventId": str(filters.event_id)}
         return {"blockedNonRealOrigin": True}
     if filters.entity:
-        entity = db.query(GraphNode).filter(GraphNode.node_type == GraphNodeType.entity, GraphNode.label.ilike(f"%{filters.entity}%")).first()
+        entity = (
+            db.query(GraphNode).filter(GraphNode.node_type == GraphNodeType.entity, GraphNode.label.ilike(f"%{filters.entity}%")).first()
+        )
         if entity:
             return {"entityId": str(entity.ref_id)}
     if filters.source_id:
@@ -97,18 +159,31 @@ def _payload_for_graph(db: Session, query_type: AskQueryType, filters: Retrieval
     return {}
 
 
-def _run_graph_queries(db: Session, query_type: AskQueryType, payload: dict, filters: RetrievalFilters) -> list[dict]:
+def _run_graph_queries(
+    db: Session,
+    query_type: AskQueryType,
+    payload: dict,
+    filters: RetrievalFilters,
+    scoped_claim_ids: list[UUID],
+) -> list[dict]:
     if payload.get("blockedNonRealOrigin"):
         return []
     graph_queries: list[tuple[GraphRetrievalQueryType, dict]] = []
     if query_type in ASK_TO_GRAPH_QUERY:
-        graph_queries.append((ASK_TO_GRAPH_QUERY[query_type], payload))
+        if payload:
+            graph_queries.append((ASK_TO_GRAPH_QUERY[query_type], payload))
+        elif query_type in {
+            AskQueryType.claim_support_check,
+            AskQueryType.contradiction_check,
+            AskQueryType.evidence_gap_explanation,
+        }:
+            graph_queries.extend((ASK_TO_GRAPH_QUERY[query_type], {"claimId": str(claim_id)}) for claim_id in scoped_claim_ids)
     elif query_type == AskQueryType.event_summary_with_evidence:
-        graph_queries.extend(_event_claim_queries(db, filters, include_gaps=True))
+        graph_queries.extend(_event_claim_queries(scoped_claim_ids, include_gaps=True))
         if filters.event_id:
             graph_queries.append((GraphRetrievalQueryType.community_signal_trace, {"eventId": str(filters.event_id)}))
     elif query_type == AskQueryType.confidence_explanation:
-        graph_queries.extend(_event_claim_queries(db, filters, include_gaps=True))
+        graph_queries.extend(_event_claim_queries(scoped_claim_ids, include_gaps=True))
     elif query_type == AskQueryType.signal_explanation and filters.event_id:
         graph_queries.append((GraphRetrievalQueryType.community_signal_trace, {"eventId": str(filters.event_id)}))
     if not graph_queries and filters.claim_id:
@@ -121,9 +196,13 @@ def _run_graph_queries(db: Session, query_type: AskQueryType, payload: dict, fil
     return results
 
 
-def _event_claim_queries(db: Session, filters: RetrievalFilters, *, include_gaps: bool) -> list[tuple[GraphRetrievalQueryType, dict]]:
+def _event_claim_queries(
+    claim_ids: list[UUID],
+    *,
+    include_gaps: bool,
+) -> list[tuple[GraphRetrievalQueryType, dict]]:
     queries = []
-    for claim_id in claim_ids_for_filters(db, filters):
+    for claim_id in claim_ids:
         payload = {"claimId": str(claim_id)}
         queries.append((GraphRetrievalQueryType.claim_support_check, payload))
         queries.append((GraphRetrievalQueryType.contradiction_check, payload))
@@ -132,8 +211,12 @@ def _event_claim_queries(db: Session, filters: RetrievalFilters, *, include_gaps
     return queries
 
 
-def _claim_ids_from_results(db: Session, graph_results: list[dict], filters: RetrievalFilters) -> list[UUID]:
-    ids = set(claim_ids_for_filters(db, filters))
+def _claim_ids_from_results(
+    db: Session,
+    graph_results: list[dict],
+    scoped_claim_ids: list[UUID],
+) -> list[UUID]:
+    ids = set(scoped_claim_ids)
     for result in graph_results:
         for node in result.get("nodes", []):
             if node["nodeType"] == GraphNodeType.claim:
@@ -143,26 +226,96 @@ def _claim_ids_from_results(db: Session, graph_results: list[dict], filters: Ret
     return list(ids)
 
 
+def _question_scoped_claim_ids(
+    db: Session,
+    question: str,
+    filters: RetrievalFilters,
+) -> list[UUID]:
+    """Apply deterministic lexical retrieval when no object scope is supplied.
+
+    An unscoped question must never silently expand to every claim in the
+    database. Explicit IDs/watchlists/entities remain the strongest scope;
+    otherwise claims are ranked by overlap with the user's actual question.
+    """
+    candidate_ids = claim_ids_for_filters(db, filters)
+    if not candidate_ids:
+        return []
+    if any(
+        (
+            filters.claim_id,
+            filters.event_id,
+            filters.entity,
+            filters.source_id,
+            filters.watchlist_id,
+            filters.watchlist_claim_ids,
+            filters.watchlist_event_ids,
+        )
+    ):
+        return candidate_ids[:24]
+
+    terms = {
+        token for token in re.findall(r"[^\W_]+", question.lower(), flags=re.UNICODE) if len(token) > 1 and token not in QUESTION_STOP_WORDS
+    }
+    if not terms:
+        return []
+
+    claims = db.query(Claim).join(Event, Event.id == Claim.event_id).filter(Claim.id.in_(candidate_ids)).all()
+    ranked: list[tuple[int, float, UUID]] = []
+    for claim in claims:
+        haystack = " ".join(
+            filter(
+                None,
+                [
+                    claim.text,
+                    claim.event.title if claim.event else None,
+                    claim.event.summary if claim.event else None,
+                    claim.event.category if claim.event else None,
+                ],
+            )
+        ).lower()
+        matched = sum(1 for term in terms if term in haystack)
+        if matched:
+            ranked.append((matched, float(claim.confidence_score or 0), claim.id))
+
+    ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [claim_id for _, _, claim_id in ranked[:12]]
+
+
 def _claim_evidence_paths(db: Session, claim_ids: list[UUID], filters: RetrievalFilters) -> dict[str, list[dict]]:
     paths: dict[str, list[dict]] = {"supporting": [], "contradicting": [], "mentions_only": [], "context": []}
     for claim_id in claim_ids:
         claim_node = node_by_ref(db, GraphNodeType.claim, claim_id)
         if claim_node is None:
             continue
-        edges = db.query(GraphEdge).filter(GraphEdge.source_node_id == claim_node.id, GraphEdge.edge_type.in_(list(EVIDENCE_EDGE_USAGE))).all()
+        edges = (
+            db.query(GraphEdge).filter(GraphEdge.source_node_id == claim_node.id, GraphEdge.edge_type.in_(list(EVIDENCE_EDGE_USAGE))).all()
+        )
         for claim_edge in edges:
             evidence_node = claim_edge.target_node
             evidence = db.get(Evidence, evidence_node.ref_id)
             if evidence is None or not evidence_passes_filters(db, evidence, filters):
                 continue
-            source_edges = db.query(GraphEdge).filter(GraphEdge.source_node_id == evidence_node.id, GraphEdge.edge_type == GraphEdgeType.evidence_from_source).all()
+            source_edges = (
+                db.query(GraphEdge)
+                .filter(GraphEdge.source_node_id == evidence_node.id, GraphEdge.edge_type == GraphEdgeType.evidence_from_source)
+                .all()
+            )
             source_nodes = [edge.target_node for edge in source_edges]
             registry_edges = []
             if source_nodes:
-                registry_edges = db.query(GraphEdge).filter(GraphEdge.source_node_id.in_([node.id for node in source_nodes]), GraphEdge.edge_type == GraphEdgeType.source_has_registry).all()
+                registry_edges = (
+                    db.query(GraphEdge)
+                    .filter(
+                        GraphEdge.source_node_id.in_([node.id for node in source_nodes]),
+                        GraphEdge.edge_type == GraphEdgeType.source_has_registry,
+                    )
+                    .all()
+                )
             path_edges = [claim_edge] + source_edges + registry_edges
             path_nodes = [claim_node, evidence_node] + source_nodes + [edge.target_node for edge in registry_edges]
-            paths[EVIDENCE_EDGE_USAGE[claim_edge.edge_type]].append(path_payload(path_edges, path_nodes, label=f"{EVIDENCE_EDGE_USAGE[claim_edge.edge_type]}_evidence_path"))
+            paths[EVIDENCE_EDGE_USAGE[claim_edge.edge_type]].append(
+                path_payload(path_edges, path_nodes, label=f"{EVIDENCE_EDGE_USAGE[claim_edge.edge_type]}_evidence_path")
+            )
     return paths
 
 
@@ -222,9 +375,21 @@ def _timeline(db: Session, event_id: UUID | None, claim_ids: list[UUID]) -> list
 def _score_explanations(db: Session, event_id: UUID | None, claim_ids: list[UUID]) -> list[ScoreExplanation]:
     explanations = []
     if event_id:
-        explanations.extend(db.query(ScoreExplanation).filter(ScoreExplanation.target_type == "event", ScoreExplanation.target_id == event_id).order_by(ScoreExplanation.created_at.desc()).limit(1).all())
+        explanations.extend(
+            db.query(ScoreExplanation)
+            .filter(ScoreExplanation.target_type == "event", ScoreExplanation.target_id == event_id)
+            .order_by(ScoreExplanation.created_at.desc())
+            .limit(1)
+            .all()
+        )
     if claim_ids:
-        explanations.extend(db.query(ScoreExplanation).filter(ScoreExplanation.target_type == "claim", ScoreExplanation.target_id.in_(claim_ids)).order_by(ScoreExplanation.created_at.desc()).limit(5).all())
+        explanations.extend(
+            db.query(ScoreExplanation)
+            .filter(ScoreExplanation.target_type == "claim", ScoreExplanation.target_id.in_(claim_ids))
+            .order_by(ScoreExplanation.created_at.desc())
+            .limit(5)
+            .all()
+        )
     return explanations
 
 

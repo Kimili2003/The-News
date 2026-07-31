@@ -70,7 +70,12 @@ def _evaluate_claim(db: Session, sample: EvaluationSample, claim: Claim) -> list
         if not item.evidence_text:
             evaluator_type = EvaluationEvaluatorType.hybrid
             notes.append(f"Evidence {item.id} has no text span; semantic review required.")
-        if item.source and item.source.source_type in COMMUNITY_SOURCE_TYPES and item.support_type in SUPPORT_TYPES and claim.claim_type != "community_signal":
+        if (
+            item.source
+            and item.source.source_type in COMMUNITY_SOURCE_TYPES
+            and item.support_type in SUPPORT_TYPES
+            and claim.claim_type != "community_signal"
+        ):
             passed = False
             notes.append("Community/forum/social source is used as factual support.")
             create_qa_finding(
@@ -84,8 +89,22 @@ def _evaluate_claim(db: Session, sample: EvaluationSample, claim: Claim) -> list
             )
 
     return [
-        _result(sample, "claim_support_accuracy", 1 if passed else 0, passed, "; ".join(notes) or "Claim support records follow Step 10 evidence rules.", evaluator_type),
-        _result(sample, "mentions_as_support_rate", 0 if passed else 1, passed, "Mentions/context are checked separately from support.", evaluator_type),
+        _result(
+            sample,
+            "claim_support_accuracy",
+            1 if passed else 0,
+            passed,
+            "; ".join(notes) or "Claim support records follow Step 10 evidence rules.",
+            evaluator_type,
+        ),
+        _result(
+            sample,
+            "mentions_as_support_rate",
+            0 if passed else 1,
+            passed,
+            "Mentions/context are checked separately from support.",
+            evaluator_type,
+        ),
         _result(sample, "support_type_accuracy", 1 if passed else 0, passed, "Support type semantics were evaluated.", evaluator_type),
     ]
 
@@ -99,8 +118,12 @@ def evaluate_evidence_support(db: Session, sample: EvaluationSample) -> list[Eva
     return _evaluate_claim(db, sample, evidence.claim)
 
 
-def _result(sample: EvaluationSample, metric: str, score: float, passed: bool, notes: str, evaluator_type=EvaluationEvaluatorType.automated) -> EvaluationResult:
-    return EvaluationResult(sample_id=sample.id, metric_name=metric, score=Decimal(str(score)), passed=passed, evaluator_type=evaluator_type, notes=notes)
+def _result(
+    sample: EvaluationSample, metric: str, score: float, passed: bool, notes: str, evaluator_type=EvaluationEvaluatorType.automated
+) -> EvaluationResult:
+    return EvaluationResult(
+        sample_id=sample.id, metric_name=metric, score=Decimal(str(score)), passed=passed, evaluator_type=evaluator_type, notes=notes
+    )
 
 
 def persist_results(db: Session, sample: EvaluationSample, results: list[EvaluationResult]) -> list[EvaluationResult]:

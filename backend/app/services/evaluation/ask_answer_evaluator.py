@@ -2,7 +2,16 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.models import AskRun, EvaluationEvaluatorType, EvaluationResult, EvaluationSample, EvaluationSampleStatus, EvidenceGap, QAFindingCategory, QAFindingSeverity
+from app.models import (
+    AskRun,
+    EvaluationEvaluatorType,
+    EvaluationResult,
+    EvaluationSample,
+    EvaluationSampleStatus,
+    EvidenceGap,
+    QAFindingCategory,
+    QAFindingSeverity,
+)
 from app.services.evaluation.source_policy_evaluator import create_qa_finding
 
 
@@ -31,7 +40,15 @@ def evaluate_ask_answer(db: Session, sample: EvaluationSample) -> list[Evaluatio
         failures.append("Unsupported/raw fallback metadata appeared on a supported answer.")
 
     if failures:
-        create_qa_finding(db, QAFindingSeverity.critical, QAFindingCategory.ask_hallucination, "Ask answer not grounded in retrieved evidence", "; ".join(failures), affected_object_type="ask_run", affected_object_id=ask_run.id)
+        create_qa_finding(
+            db,
+            QAFindingSeverity.critical,
+            QAFindingCategory.ask_hallucination,
+            "Ask answer not grounded in retrieved evidence",
+            "; ".join(failures),
+            affected_object_type="ask_run",
+            affected_object_id=ask_run.id,
+        )
 
     claim_ids = {link.claim_id for link in ask_run.evidence_links if link.claim_id}
     open_gaps = db.query(EvidenceGap).filter(EvidenceGap.claim_id.in_(claim_ids), EvidenceGap.status == "open").count() if claim_ids else 0
@@ -39,14 +56,33 @@ def evaluate_ask_answer(db: Session, sample: EvaluationSample) -> list[Evaluatio
     passed = not failures and gap_visible
 
     return [
-        _result(sample, "hallucination_rate", 0 if passed else 1, passed, "; ".join(failures) or "Ask run is grounded in retrieved evidence usage."),
-        _result(sample, "evidence_gap_visibility_rate", 1 if gap_visible else 0, gap_visible, "Open EvidenceGaps must be represented in Ask evidence usage logs."),
+        _result(
+            sample,
+            "hallucination_rate",
+            0 if passed else 1,
+            passed,
+            "; ".join(failures) or "Ask run is grounded in retrieved evidence usage.",
+        ),
+        _result(
+            sample,
+            "evidence_gap_visibility_rate",
+            1 if gap_visible else 0,
+            gap_visible,
+            "Open EvidenceGaps must be represented in Ask evidence usage logs.",
+        ),
         _result(sample, "unsupported_answer_rate", 0 if passed else 1, passed, "Unsupported Ask answer behavior was evaluated."),
     ]
 
 
 def _result(sample, metric, score, passed, notes):
-    return EvaluationResult(sample_id=sample.id, metric_name=metric, score=Decimal(str(score)), passed=passed, evaluator_type=EvaluationEvaluatorType.automated, notes=notes)
+    return EvaluationResult(
+        sample_id=sample.id,
+        metric_name=metric,
+        score=Decimal(str(score)),
+        passed=passed,
+        evaluator_type=EvaluationEvaluatorType.automated,
+        notes=notes,
+    )
 
 
 def persist_results(db: Session, sample: EvaluationSample, results: list[EvaluationResult]) -> list[EvaluationResult]:
@@ -55,4 +91,3 @@ def persist_results(db: Session, sample: EvaluationSample, results: list[Evaluat
     sample.status = EvaluationSampleStatus.passed if all(result.passed for result in results) else EvaluationSampleStatus.failed
     db.flush()
     return results
-

@@ -1,8 +1,8 @@
 import json
 from datetime import datetime
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
-from app.services.ingestion.http import open_url
+from app.services.ingestion.http import ingestion_user_agent, open_url
 from app.services.ingestion.types import ConnectorResult, FetchedItem
 
 
@@ -26,7 +26,13 @@ def _api_url(source_url: str) -> str:
 
 def fetch(url: str, *, limit: int = 10, opener=None) -> ConnectorResult:
     opener = opener or open_url
-    request = Request(_api_url(url), headers={"Accept": "application/vnd.github+json", "User-Agent": "evidence-intelligence-dev"})
+    request = Request(
+        _api_url(url),
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": ingestion_user_agent(),
+        },
+    )
     with opener(request, timeout=20) as response:
         payload = json.loads(response.read().decode("utf-8"))
 

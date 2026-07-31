@@ -4,10 +4,12 @@ Revision ID: 0002_source_intelligence_layer
 Revises: 0001_initial_schema
 Create Date: 2026-06-04
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0002_source_intelligence_layer"
 down_revision: str | None = "0001_initial_schema"
@@ -97,7 +99,9 @@ evidence_gap_type = sa.Enum(
     native_enum=False,
     create_constraint=True,
 )
-evidence_gap_severity = sa.Enum("low", "medium", "high", "blocking", name="evidence_gap_severity", native_enum=False, create_constraint=True)
+evidence_gap_severity = sa.Enum(
+    "low", "medium", "high", "blocking", name="evidence_gap_severity", native_enum=False, create_constraint=True
+)
 evidence_gap_status = sa.Enum("open", "resolved", "waived", name="evidence_gap_status", native_enum=False, create_constraint=True)
 
 

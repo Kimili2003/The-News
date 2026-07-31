@@ -12,6 +12,7 @@ Both providers degrade gracefully:
 
 Cheap, fast models are preferred by default (haiku / mini).
 """
+
 from __future__ import annotations
 
 import json
@@ -117,9 +118,21 @@ class AnthropicLLMProvider:
     provider_name = "anthropic"
     model_name = "claude-haiku-4-5"
 
-    def __init__(self, api_key: str, model: str | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str | None = None,
+        *,
+        timeout_seconds: float = 45,
+        max_retries: int = 1,
+    ) -> None:
         from anthropic import Anthropic  # imported lazily
-        self._client = Anthropic(api_key=api_key)
+
+        self._client = Anthropic(
+            api_key=api_key,
+            timeout=timeout_seconds,
+            max_retries=max_retries,
+        )
         if model:
             self.model_name = model
 
@@ -127,6 +140,7 @@ class AnthropicLLMProvider:
     def available() -> bool:
         try:
             import anthropic  # noqa: F401
+
             return True
         except ImportError:
             return False
@@ -152,11 +166,7 @@ class AnthropicLLMProvider:
     def extract_evidence_spans(self, raw_item, claims):
         # Reuse the evidenceSpan from each claim — already validated to be a
         # substring downstream.
-        spans = [
-            EvidenceSpanCandidate(claimText=c.text, evidenceSpan=c.evidenceSpan or c.text)
-            for c in claims.claims
-            if c.evidenceSpan
-        ]
+        spans = [EvidenceSpanCandidate(claimText=c.text, evidenceSpan=c.evidenceSpan or c.text) for c in claims.claims if c.evidenceSpan]
         return EvidenceSpanExtractionResult(spans=spans)
 
     def classify_evidence_support(self, claim, evidence_span, source_context):
@@ -178,9 +188,21 @@ class OpenAILLMProvider:
     provider_name = "openai"
     model_name = "gpt-4o-mini"
 
-    def __init__(self, api_key: str, model: str | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str | None = None,
+        *,
+        timeout_seconds: float = 45,
+        max_retries: int = 1,
+    ) -> None:
         from openai import OpenAI
-        self._client = OpenAI(api_key=api_key)
+
+        self._client = OpenAI(
+            api_key=api_key,
+            timeout=timeout_seconds,
+            max_retries=max_retries,
+        )
         if model:
             self.model_name = model
 
@@ -188,6 +210,7 @@ class OpenAILLMProvider:
     def available() -> bool:
         try:
             import openai  # noqa: F401
+
             return True
         except ImportError:
             return False
@@ -214,11 +237,7 @@ class OpenAILLMProvider:
         return _coerce_claims(data)
 
     def extract_evidence_spans(self, raw_item, claims):
-        spans = [
-            EvidenceSpanCandidate(claimText=c.text, evidenceSpan=c.evidenceSpan or c.text)
-            for c in claims.claims
-            if c.evidenceSpan
-        ]
+        spans = [EvidenceSpanCandidate(claimText=c.text, evidenceSpan=c.evidenceSpan or c.text) for c in claims.claims if c.evidenceSpan]
         return EvidenceSpanExtractionResult(spans=spans)
 
     def classify_evidence_support(self, claim, evidence_span, source_context):
@@ -278,9 +297,7 @@ def _coerce_claims(data: dict[str, Any]) -> ClaimExtractionResult:
     return ClaimExtractionResult(claims=out)
 
 
-def _coerce_evidence_classification(
-    data: dict[str, Any], *, claim_text: str, span: str
-) -> EvidenceClassificationResult:
+def _coerce_evidence_classification(data: dict[str, Any], *, claim_text: str, span: str) -> EvidenceClassificationResult:
     items = data.get("items") or []
     out: list[EvidenceClassificationItem] = []
     for it in items[:5]:

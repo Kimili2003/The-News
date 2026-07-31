@@ -1,7 +1,6 @@
-from datetime import datetime
-
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.models import PipelineJobType, PipelineRun, PipelineRunStatus, PipelineStepLog, PipelineStepStatus
 
 
@@ -14,13 +13,13 @@ def create_run(db: Session, *, parameters: dict | None = None) -> PipelineRun:
 
 def start_run(db: Session, run: PipelineRun, *, source_count: int) -> None:
     run.status = PipelineRunStatus.running
-    run.started_at = datetime.utcnow()
+    run.started_at = utc_now()
     run.source_count = source_count
     db.flush()
 
 
 def finish_run(db: Session, run: PipelineRun) -> None:
-    run.finished_at = datetime.utcnow()
+    run.finished_at = utc_now()
     if run.failed_count and (run.inserted_count or run.duplicate_count or run.skipped_count):
         run.status = PipelineRunStatus.partial
     elif run.failed_count:
@@ -43,7 +42,7 @@ def log_step(
     message: str | None = None,
     details: dict | None = None,
 ) -> PipelineStepLog:
-    now = datetime.utcnow()
+    now = utc_now()
     step = PipelineStepLog(
         run_id=run.id,
         step_name=step_name,

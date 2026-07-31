@@ -1,17 +1,18 @@
 """Wikipedia connector — encyclopedia coverage for any query.
 
-Uses Wikipedia's free search + REST summary endpoints. Auto-detects the most
-appropriate language wiki based on input characters (Chinese → zh.wikipedia,
-otherwise English).
+Uses Wikipedia's free generator search API and requests plain-text lead
+extracts in the same call. Auto-detects the most appropriate language wiki
+based on input characters (Chinese → zh.wikipedia, otherwise English).
 
 No API key required.
 """
+
 from __future__ import annotations
 
 import json
 from urllib.parse import quote_plus, urlencode
 
-from app.services.ingestion.http import open_url
+from app.services.ingestion.http import ingestion_user_agent, open_url
 from app.services.ingestion.types import ConnectorResult, FetchedItem
 
 
@@ -34,33 +35,20 @@ def _search_url(query: str, lang: str, limit: int) -> str:
     params = urlencode(
         {
             "action": "query",
-            "list": "search",
-            "srsearch": query,
+            "generator": "search",
+            "gsrsearch": query,
+            "gsrnamespace": "0",
+            "gsrlimit": str(limit),
+            "prop": "extracts|info",
+            "exintro": "1",
+            "explaintext": "1",
+            "exsentences": "3",
+            "inprop": "url",
             "format": "json",
-            "srlimit": str(limit),
-            "srprop": "snippet|titlesnippet|wordcount|timestamp",
+            "formatversion": "2",
         }
     )
     return f"https://{lang}.wikipedia.org/w/api.php?{params}"
-
-
-def _summary_url(title: str, lang: str) -> str:
-    return f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote_plus(title)}"
-
-
-def _strip_wiki_html(html: str) -> str:
-    out: list[str] = []
-    in_tag = False
-    for ch in html:
-        if ch == "<":
-            in_tag = True
-            continue
-        if ch == ">":
-            in_tag = False
-            continue
-        if not in_tag:
-            out.append(ch)
-    return "".join(out).strip()
 
 
 def fetch(url: str, *, limit: int = 10, opener=None) -> ConnectorResult:
@@ -73,27 +61,39 @@ def fetch(url: str, *, limit: int = 10, opener=None) -> ConnectorResult:
     lang = _wiki_lang(query)
     search = _search_url(query, lang, limit)
     headers = {
-        "User-Agent": "evidence-intel/0.1 (https://github.com/research; contact@example.com)",
+        "User-Agent": ingestion_user_agent(),
         "Accept": "application/json",
     }
     try:
         with opener(search, timeout=15, headers=headers) as response:
             data = json.loads(response.read())
     except Exception as exc:  # noqa: BLE001
-        return ConnectorResult(items=[], skipped=True, message=f"wikipedia search failed: {exc}")
+        return ConnectorResult(
+            items=[],
+            skipped=True,
+            message=f"wikipedia search failed: {type(exc).__name__}",
+        )
 
-    hits = (data.get("query") or {}).get("search") or []
+    pages = (data.get("query") or {}).get("pages") or []
+    pages = sorted(
+        (page for page in pages if isinstance(page, dict)),
+        key=lambda page: page.get("index", limit + 1),
+    )
     items: list[FetchedItem] = []
-    for hit in hits[:limit]:
-        title = hit.get("title") or "Untitled"
-        page_url = f"https://{lang}.wikipedia.org/wiki/{quote_plus(title.replace(' ', '_'))}"
-        snippet = _strip_wiki_html(hit.get("snippet") or "")
+    for page in pages[:limit]:
+        title = page.get("title") or "Untitled"
+        page_url = page.get("fullurl") or f"https://{lang}.wikipedia.org/wiki/{quote_plus(title.replace(' ', '_'))}"
+        snippet = " ".join(str(page.get("extract") or "").split())
         items.append(
             FetchedItem(
                 url=page_url,
                 title=title[:300],
                 snippet=snippet[:480],
-                metadata={"discovery": "wikipedia", "lang": lang, "wordcount": hit.get("wordcount")},
+                metadata={
+                    "discovery": "wikipedia",
+                    "lang": lang,
+                    "pageId": page.get("pageid"),
+                },
             )
         )
     return ConnectorResult(items=items)

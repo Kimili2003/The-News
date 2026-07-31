@@ -9,7 +9,13 @@ from app.api.serializers import claim_item, entity_ref, event_list_item, evidenc
 from app.models import Claim, ClaimStatus, Entity, Event, EventEntity, EventItem, Evidence, RawItem, Source, TimelineItem
 from app.models.enums import EventStatus, SourceType
 from app.services.clustering.related_event_detector import related_events
-from app.services.data_origin_guard import claim_lineage_allowed, event_lineage_allowed, evidence_lineage_allowed, query_without_dev_origins, raw_item_lineage_allowed
+from app.services.data_origin_guard import (
+    claim_lineage_allowed,
+    event_lineage_allowed,
+    evidence_lineage_allowed,
+    query_without_dev_origins,
+    raw_item_lineage_allowed,
+)
 
 
 def _event_or_404(db: Session, event_id: UUID) -> Event:
@@ -43,9 +49,7 @@ def _event_counts(event: Event) -> tuple[int, int, int, int]:
         for event_item in event.event_items
         if event_item.raw_item and raw_item_lineage_allowed(event_item.raw_item)
     )
-    disputed_claim_count = sum(
-        1 for claim in claims if claim.status in {ClaimStatus.disputed, ClaimStatus.contradicted}
-    )
+    disputed_claim_count = sum(1 for claim in claims if claim.status in {ClaimStatus.disputed, ClaimStatus.contradicted})
     return claim_count, len(evidence_items), len(source_ids), disputed_claim_count
 
 
@@ -143,11 +147,7 @@ def list_event_claims(db: Session, event_id: UUID, claim_type=None, status=None,
 
 def list_event_evidence(db: Session, event_id: UUID) -> dict:
     _event_or_404(db, event_id)
-    items = [
-        item
-        for item in db.query(Evidence).join(Claim).filter(Claim.event_id == event_id).all()
-        if evidence_lineage_allowed(item)
-    ]
+    items = [item for item in db.query(Evidence).join(Claim).filter(Claim.event_id == event_id).all() if evidence_lineage_allowed(item)]
     return {"eventId": event_id, "items": [evidence_item(item) for item in items]}
 
 

@@ -1,15 +1,15 @@
-from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.models import AskRun, AskRunEvidence
 from app.services.ask.ask_schemas import AskAnswer, AskQueryType, EvidenceUsageType
 from app.services.ask.citation_validator import CitationValidation
 
 
 def start_ask_run(db: Session, question: str, query_type: AskQueryType, metadata: dict | None = None) -> AskRun:
-    run = AskRun(question=question, query_type=query_type.value, status="running", started_at=datetime.utcnow(), ask_metadata=metadata or {})
+    run = AskRun(question=question, query_type=query_type.value, status="running", started_at=utc_now(), ask_metadata=metadata or {})
     db.add(run)
     db.flush()
     return run
@@ -17,7 +17,7 @@ def start_ask_run(db: Session, question: str, query_type: AskQueryType, metadata
 
 def finish_ask_run(db: Session, run: AskRun, answer: AskAnswer, *, status: str = "succeeded", error_message: str | None = None) -> AskRun:
     run.status = status
-    run.finished_at = datetime.utcnow()
+    run.finished_at = utc_now()
     run.direct_answer_mode = answer.directAnswer.value
     run.confidence_score = Decimal(str(answer.confidenceScore))
     run.signal_score = Decimal(str(answer.signalScore))
@@ -30,7 +30,7 @@ def finish_ask_run(db: Session, run: AskRun, answer: AskAnswer, *, status: str =
 
 def fail_ask_run(db: Session, run: AskRun, error_message: str) -> AskRun:
     run.status = "failed"
-    run.finished_at = datetime.utcnow()
+    run.finished_at = utc_now()
     run.error_message = error_message
     db.flush()
     return run

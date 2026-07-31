@@ -1,6 +1,5 @@
 from datetime import datetime
 from email.utils import parsedate_to_datetime
-from urllib.request import urlopen
 from xml.etree import ElementTree
 
 from app.services.ingestion.http import open_url

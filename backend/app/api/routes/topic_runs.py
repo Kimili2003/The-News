@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
+from app.core.config import get_settings
+from app.core.time import utc_now
 from app.services.topic_intelligence import topic_run_service
 from app.services.topic_intelligence.topic_graphrag_orchestrator import answer_topic_question
 from app.services.topic_intelligence.topic_schemas import TopicGraphRagRequest, TopicRunCreateRequest
@@ -17,14 +19,20 @@ def create_topic_run(payload: TopicRunCreateRequest, db: Session = Depends(get_d
 
 
 @router.get("")
-def list_topic_runs(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)) -> dict:
+def list_topic_runs(
+    limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)
+) -> dict:
     return topic_run_service.list_topic_runs(db, limit=limit, offset=offset)
 
 
 @router.get("/discovery-categories")
 def list_discovery_categories() -> dict:
     from app.services.ingestion.discovery_dispatcher import list_categories
-    return {"items": list_categories()}
+
+    return {
+        "items": list_categories(),
+        "realIngestionEnabled": get_settings().real_ingestion_enabled,
+    }
 
 
 @router.get("/{topic_run_id}")
@@ -54,7 +62,7 @@ def save_topic_run(topic_run_id: UUID, db: Session = Depends(get_db)) -> dict:
     run = topic_run_service.topic_run_or_404(db, topic_run_id)
     md = dict(run.topic_metadata or {})
     md["ephemeral"] = False
-    md["savedAt"] = __import__("datetime").datetime.utcnow().isoformat()
+    md["savedAt"] = utc_now().isoformat()
     run.topic_metadata = md
     db.commit()
     db.refresh(run)

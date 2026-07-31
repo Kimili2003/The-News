@@ -1,22 +1,53 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const NAVIGATION = [
+  { href: "/workspace", label: "Analyze" },
+  { href: "/collection", label: "Collection" },
+  { href: "/topic-runs", label: "History" },
+  { href: "/architecture", label: "How it works" }
+];
+
+function isCurrent(pathname: string, href: string) {
+  if (href === "/topic-runs") return pathname.startsWith("/topic-runs");
+  if (href === "/collection") {
+    return pathname === "/collection" || pathname.startsWith("/events/");
+  }
+  return pathname === href;
+}
 
 export function Header() {
+  const pathname = usePathname();
+
   return (
     <header className="app-header">
-      <Link className="brand" href="/workspace">
-        EvidenceIntel
-      </Link>
-      <nav aria-label="Primary navigation">
-        <Link href="/workspace">Workspace</Link>
-        <Link href="/topic-runs">History</Link>
-        <Link href="/dashboard">Dashboard</Link>
-        <Link href="/sources">Sources</Link>
-        <Link href="/watchlists">Watchlists</Link>
-        <Link href="/personalized">Personalized</Link>
-        <span className="nav-sep" aria-hidden="true">·</span>
-        <Link href="/raw-items">Raw Items</Link>
-        <Link href="/admin/pipeline-runs">Pipeline Runs</Link>
-      </nav>
+      <div className="app-header-inner">
+        <Link className="brand" href="/workspace" aria-label="THENEWS home">
+          <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+          <span>
+            <strong>THENEWS</strong>
+            <small>Evidence intelligence</small>
+          </span>
+        </Link>
+
+        <nav aria-label="Primary navigation">
+          {NAVIGATION.map((item) => {
+            const current = isCurrent(pathname, item.href);
+            return (
+              <Link href={item.href} aria-current={current ? "page" : undefined} key={item.href}>
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <span className="open-source-note">
+          <i aria-hidden="true" />
+          Evidence first
+        </span>
+      </div>
     </header>
   );
 }

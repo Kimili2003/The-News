@@ -18,7 +18,6 @@ from app.api.schemas import (
 from app.api.serializers import extraction_review_item, extraction_run_item
 from app.models import ExtractionReviewStatus, ExtractionReviewType, PipelineRunStatus
 from app.services.extraction import admin_extraction_service, extraction_runner
-from app.services.extraction.llm_provider import LLMProviderUnavailable
 
 router = APIRouter(prefix="/admin", tags=["admin-extraction"])
 

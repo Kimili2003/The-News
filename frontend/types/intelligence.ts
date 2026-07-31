@@ -14,6 +14,7 @@ export type TopicRunStatus =
   | "needs_review"
   | "completed"
   | "failed"
+  | "cancelled"
   | "partial_success";
 
 export type IntelligenceNodeType = "goal" | "topic" | "event" | "claim" | "evidence" | "source" | "raw_item" | "entity" | "evidence_gap";
@@ -191,10 +192,22 @@ export type TopicRunCounts = {
   graphEdges: number;
 };
 
+export type TopicRunProgress = {
+  phase: string;
+  stage: string;
+  percent: number;
+  message: string;
+  elapsedSeconds?: number;
+  counts?: Partial<TopicRunCounts>;
+  details?: Record<string, unknown>;
+  updatedAt?: string;
+};
+
 export type TopicRunStatusResponse = {
   topicRunId: string;
   status: TopicRunStatus;
   stages: TopicRunStageEntry[];
+  progress?: TopicRunProgress | null;
   counts: TopicRunCounts;
   errors: string[];
   warnings: string[];

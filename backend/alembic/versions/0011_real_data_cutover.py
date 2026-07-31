@@ -4,10 +4,12 @@ Revision ID: 0011_real_data_cutover
 Revises: 0010_watchlist_personalization
 Create Date: 2026-06-05
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0011_real_data_cutover"
 down_revision: str | None = "0010_watchlist_personalization"
@@ -98,7 +100,14 @@ def upgrade() -> None:
         "real_data_trials",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("status", sa.Enum("queued", "running", "succeeded", "failed", "partial", name="pipeline_run_status", native_enum=False, create_constraint=True), server_default="succeeded", nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "queued", "running", "succeeded", "failed", "partial", name="pipeline_run_status", native_enum=False, create_constraint=True
+            ),
+            server_default="succeeded",
+            nullable=False,
+        ),
         sa.Column("started_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("source_count", sa.Integer(), server_default=sa.text("0"), nullable=False),

@@ -31,7 +31,9 @@ def validate_model(model_cls, value):
     try:
         return model_cls.model_validate(value)
     except ValidationError as exc:
-        raise ExtractionValidationError("INVALID_LLM_SCHEMA", "LLM output failed strict extraction schema validation.", {"errors": exc.errors()}) from exc
+        raise ExtractionValidationError(
+            "INVALID_LLM_SCHEMA", "LLM output failed strict extraction schema validation.", {"errors": exc.errors()}
+        ) from exc
 
 
 def span_exists(raw_item: RawItem, span: str | None) -> bool:
@@ -42,11 +44,17 @@ def span_exists(raw_item: RawItem, span: str | None) -> bool:
 
 def validate_evidence_span(raw_item: RawItem, span: str | None, *, field_name: str = "evidenceSpan") -> None:
     if not span:
-        raise ExtractionValidationError("EVIDENCE_SPAN_REQUIRED", "Extraction candidate is missing a required evidence span.", {"field": field_name})
+        raise ExtractionValidationError(
+            "EVIDENCE_SPAN_REQUIRED", "Extraction candidate is missing a required evidence span.", {"field": field_name}
+        )
     if len(span) > MAX_EVIDENCE_SPAN_CHARS:
-        raise ExtractionValidationError("EVIDENCE_SPAN_TOO_LONG", "Evidence span is too long for reviewable evidence.", {"maxChars": MAX_EVIDENCE_SPAN_CHARS})
+        raise ExtractionValidationError(
+            "EVIDENCE_SPAN_TOO_LONG", "Evidence span is too long for reviewable evidence.", {"maxChars": MAX_EVIDENCE_SPAN_CHARS}
+        )
     if not span_exists(raw_item, span):
-        raise ExtractionValidationError("EVIDENCE_SPAN_NOT_FOUND", "Evidence span must appear in the RawItem title, snippet, or text.", {"span": span})
+        raise ExtractionValidationError(
+            "EVIDENCE_SPAN_NOT_FOUND", "Evidence span must appear in the RawItem title, snippet, or text.", {"span": span}
+        )
 
 
 def validate_entity_result(raw_item: RawItem, value) -> EntityExtractionResult:
@@ -99,7 +107,11 @@ def validate_evidence_classification(raw_item: RawItem, value) -> EvidenceClassi
                 "Community/forum/social evidence may support signal or discussion only, not verified fact support.",
                 {"sourceType": raw_item.source_type.value, "supportType": item.supportType.value},
             )
-        if item.supportType == SupportType.primary_evidence and raw_item.source_type in {SourceType.news, SourceType.forum, SourceType.social}:
+        if item.supportType == SupportType.primary_evidence and raw_item.source_type in {
+            SourceType.news,
+            SourceType.forum,
+            SourceType.social,
+        }:
             raise ExtractionValidationError(
                 "SECONDARY_SOURCE_NOT_PRIMARY_EVIDENCE",
                 "Secondary or community sources cannot be labeled primary evidence.",

@@ -230,6 +230,7 @@ class TopicRunStatus(StrEnum):
     needs_review = "needs_review"
     completed = "completed"
     failed = "failed"
+    cancelled = "cancelled"
     partial_success = "partial_success"
 
 

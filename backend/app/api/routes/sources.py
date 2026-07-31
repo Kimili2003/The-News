@@ -41,4 +41,3 @@ def create_source(payload: SourceCreateRequest, db: Session = Depends(get_db)) -
 @router.patch("/{source_id}", response_model=SourceResponse)
 def update_source(source_id: UUID, payload: SourcePatchRequest, db: Session = Depends(get_db)) -> dict:
     return sources_service.update_source(db, source_id, payload)
-

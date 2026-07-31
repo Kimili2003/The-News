@@ -4,10 +4,12 @@ Revision ID: 0013_topic_intelligence
 Revises: 0012_watchlist_item_updated_at
 Create Date: 2026-06-05
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0013_topic_intelligence"
 down_revision: str | None = "0012_watchlist_item_updated_at"
@@ -33,6 +35,8 @@ topic_run_status = sa.Enum(
     native_enum=False,
     create_constraint=True,
 )
+
+
 def upgrade() -> None:
     op.create_table(
         "topic_runs",

@@ -1,6 +1,5 @@
 import json
 from datetime import datetime, timezone
-from urllib.request import urlopen
 
 from app.services.ingestion.http import open_url
 from app.services.ingestion.types import ConnectorResult, FetchedItem

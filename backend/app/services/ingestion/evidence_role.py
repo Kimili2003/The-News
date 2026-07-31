@@ -27,6 +27,7 @@ Each role carries a short ``label`` (human-readable), a ``tone`` (color
 bucket: green / blue / amber / red / slate), and a ``hint`` (one-line
 reminder of what this item can and cannot do).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -71,10 +72,7 @@ def derive_role(source: Source, registry: SourceRegistry | None) -> EvidenceRole
             tone="slate",
             canConfirmFacts=False,
             requiresCorroboration=True,
-            hint=(
-                "No SourceRegistry entry exists for this source — treat all "
-                "content as unverified context only."
-            ),
+            hint=("No SourceRegistry entry exists for this source — treat all content as unverified context only."),
         )
 
     can_confirm = bool(registry.can_confirm_facts)
@@ -89,11 +87,8 @@ def derive_role(source: Source, registry: SourceRegistry | None) -> EvidenceRole
             label="Engineering activity",
             tone="blue",
             canConfirmFacts=True,
-            requiresCorroboration=False,
-            hint=(
-                "Confirms that an artefact (release, repo) exists, but does "
-                "not by itself prove claims made by the project's marketing."
-            ),
+            requiresCorroboration=needs_corroboration,
+            hint=("Confirms that an artefact (release, repo) exists, but does not by itself prove claims made by the project's marketing."),
         )
 
     # Primary statements / records / academic → primary confirms
@@ -103,11 +98,8 @@ def derive_role(source: Source, registry: SourceRegistry | None) -> EvidenceRole
             label="Primary confirms",
             tone="green",
             canConfirmFacts=True,
-            requiresCorroboration=False,
-            hint=(
-                f"Can confirm facts at evidence level "
-                f"'{level.value.replace('_', ' ')}' — first-party / authoritative."
-            ),
+            requiresCorroboration=needs_corroboration,
+            hint=(f"Can confirm facts at evidence level '{level.value.replace('_', ' ')}' — first-party / authoritative."),
         )
 
     # News & independent report → reports event
@@ -118,10 +110,7 @@ def derive_role(source: Source, registry: SourceRegistry | None) -> EvidenceRole
             tone="amber",
             canConfirmFacts=can_confirm,
             requiresCorroboration=True,
-            hint=(
-                "Useful for event discovery and reported claims; needs "
-                "corroboration from a primary source before promotion."
-            ),
+            hint=("Useful for event discovery and reported claims; needs corroboration from a primary source before promotion."),
         )
 
     # Encyclopedic / academic fallback
@@ -130,29 +119,20 @@ def derive_role(source: Source, registry: SourceRegistry | None) -> EvidenceRole
             code="encyclopedic",
             label="Encyclopedic context",
             tone="violet",
-            canConfirmFacts=True,
+            canConfirmFacts=can_confirm,
             requiresCorroboration=True,
-            hint=(
-                "Background and context. Suitable for orientation but not "
-                "for confirming a contested specific claim on its own."
-            ),
+            hint=("Background and context. Suitable for orientation but not for confirming a contested specific claim on its own."),
         )
 
     # Forum / social / community signal level
-    if (
-        stype in {SourceType.forum, SourceType.social}
-        or level in {EvidenceLevel.community_signal, EvidenceLevel.social_signal}
-    ):
+    if stype in {SourceType.forum, SourceType.social} or level in {EvidenceLevel.community_signal, EvidenceLevel.social_signal}:
         return EvidenceRole(
             code="community_signal",
             label="Community signal",
             tone="red",
             canConfirmFacts=False,
             requiresCorroboration=True,
-            hint=(
-                "Signal-only: indicates interest, activity or discussion — "
-                "not a confirmation of any underlying claim."
-            ),
+            hint=("Signal-only: indicates interest, activity or discussion — not a confirmation of any underlying claim."),
         )
 
     # Default conservative fallback

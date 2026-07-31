@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use THENEWS in research, please cite the software."
+title: "THENEWS"
+type: software
+authors:
+  - name: "THENEWS contributors"
+version: 0.1.0
+license: MIT
+abstract: >-
+  An open-source research prototype for collecting multi-source material,
+  preserving provenance, and producing evidence-backed intelligence briefs
+  with RAG and GraphRAG.
+keywords:
+  - evidence
+  - research
+  - RAG
+  - GraphRAG
+  - provenance

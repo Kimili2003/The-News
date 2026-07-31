@@ -58,16 +58,58 @@ def client():
 
 
 def seed_step11_data(db):
-    official = Source(name="NVIDIA Blog", url="https://example.invalid/nvidia", source_type=SourceType.official, reliability_score=94, domain_expertise=["AI"])
-    forum = Source(name="Developer Forum", url="https://example.invalid/forum", source_type=SourceType.forum, reliability_score=35, domain_expertise=["community"])
-    policy = Source(name="EU Policy Register", url="https://example.invalid/eu", source_type=SourceType.government, reliability_score=90, domain_expertise=["policy"])
+    official = Source(
+        name="NVIDIA Blog",
+        url="https://example.invalid/nvidia",
+        source_type=SourceType.official,
+        reliability_score=94,
+        domain_expertise=["AI"],
+    )
+    forum = Source(
+        name="Developer Forum",
+        url="https://example.invalid/forum",
+        source_type=SourceType.forum,
+        reliability_score=35,
+        domain_expertise=["community"],
+    )
+    policy = Source(
+        name="EU Policy Register",
+        url="https://example.invalid/eu",
+        source_type=SourceType.government,
+        reliability_score=90,
+        domain_expertise=["policy"],
+    )
     db.add_all([official, forum, policy])
     db.flush()
     db.add_all(
         [
-            SourceRegistry(source_id=official.id, source_type=SourceType.official, evidence_level=EvidenceLevel.official_statement, reliability_prior=94, can_confirm_facts=True, can_generate_signals=True, requires_corroboration=False),
-            SourceRegistry(source_id=forum.id, source_type=SourceType.forum, evidence_level=EvidenceLevel.community_signal, reliability_prior=35, can_confirm_facts=False, can_generate_signals=True, requires_corroboration=True),
-            SourceRegistry(source_id=policy.id, source_type=SourceType.government, evidence_level=EvidenceLevel.primary_record, reliability_prior=90, can_confirm_facts=True, can_generate_signals=False, requires_corroboration=False),
+            SourceRegistry(
+                source_id=official.id,
+                source_type=SourceType.official,
+                evidence_level=EvidenceLevel.official_statement,
+                reliability_prior=94,
+                can_confirm_facts=True,
+                can_generate_signals=True,
+                requires_corroboration=False,
+            ),
+            SourceRegistry(
+                source_id=forum.id,
+                source_type=SourceType.forum,
+                evidence_level=EvidenceLevel.community_signal,
+                reliability_prior=35,
+                can_confirm_facts=False,
+                can_generate_signals=True,
+                requires_corroboration=True,
+            ),
+            SourceRegistry(
+                source_id=policy.id,
+                source_type=SourceType.government,
+                evidence_level=EvidenceLevel.primary_record,
+                reliability_prior=90,
+                can_confirm_facts=True,
+                can_generate_signals=False,
+                requires_corroboration=False,
+            ),
         ]
     )
     db.flush()
@@ -121,10 +163,39 @@ def seed_step11_data(db):
     )
     db.flush()
 
-    supported = Claim(event_id=confirmed.id, text="NVIDIA released a robotics foundation model toolkit.", claim_type=ClaimType.verified_fact, status=ClaimStatus.confirmed, confidence_score=94, evidence_count=1)
-    weak_signal = Claim(event_id=rising.id, text="Developers claim NVIDIA GPU allocations may change.", claim_type=ClaimType.community_signal, status=ClaimStatus.unverified, confidence_score=20, evidence_count=1)
-    disputed = Claim(event_id=rising.id, text="NVIDIA has already cancelled the allocation program.", claim_type=ClaimType.disputed_claim, status=ClaimStatus.disputed, confidence_score=30, evidence_count=1, contradiction_count=1)
-    unrelated_claim = Claim(event_id=unrelated.id, text="An AI startup raised money.", claim_type=ClaimType.verified_fact, status=ClaimStatus.confirmed, confidence_score=90, evidence_count=1)
+    supported = Claim(
+        event_id=confirmed.id,
+        text="NVIDIA released a robotics foundation model toolkit.",
+        claim_type=ClaimType.verified_fact,
+        status=ClaimStatus.confirmed,
+        confidence_score=94,
+        evidence_count=1,
+    )
+    weak_signal = Claim(
+        event_id=rising.id,
+        text="Developers claim NVIDIA GPU allocations may change.",
+        claim_type=ClaimType.community_signal,
+        status=ClaimStatus.unverified,
+        confidence_score=20,
+        evidence_count=1,
+    )
+    disputed = Claim(
+        event_id=rising.id,
+        text="NVIDIA has already cancelled the allocation program.",
+        claim_type=ClaimType.disputed_claim,
+        status=ClaimStatus.disputed,
+        confidence_score=30,
+        evidence_count=1,
+        contradiction_count=1,
+    )
+    unrelated_claim = Claim(
+        event_id=unrelated.id,
+        text="An AI startup raised money.",
+        claim_type=ClaimType.verified_fact,
+        status=ClaimStatus.confirmed,
+        confidence_score=90,
+        evidence_count=1,
+    )
     db.add_all([supported, weak_signal, disputed, unrelated_claim])
     db.flush()
     db.add_all(
@@ -138,16 +209,57 @@ def seed_step11_data(db):
     db.flush()
     db.add_all(
         [
-            Evidence(claim_id=supported.id, source_id=official.id, url=official.url, evidence_text="NVIDIA says it released the robotics toolkit.", support_type=SupportType.primary_evidence, source_reliability_score=94),
-            Evidence(claim_id=weak_signal.id, source_id=forum.id, url=forum.url, evidence_text="Forum users discuss a possible allocation change.", support_type=SupportType.mentions, source_reliability_score=35),
-            Evidence(claim_id=disputed.id, source_id=forum.id, url=forum.url, evidence_text="Forum users disagree about cancellation.", support_type=SupportType.contradicts, source_reliability_score=35),
-            Evidence(claim_id=unrelated_claim.id, source_id=policy.id, url=policy.url, evidence_text="A filing mentions startup funding.", support_type=SupportType.primary_evidence, source_reliability_score=90),
-            EvidenceGap(claim_id=weak_signal.id, gap_type=EvidenceGapType.missing_official_confirmation, description="Official NVIDIA confirmation is missing.", severity=EvidenceGapSeverity.blocking, status=EvidenceGapStatus.open),
+            Evidence(
+                claim_id=supported.id,
+                source_id=official.id,
+                url=official.url,
+                evidence_text="NVIDIA says it released the robotics toolkit.",
+                support_type=SupportType.primary_evidence,
+                source_reliability_score=94,
+            ),
+            Evidence(
+                claim_id=weak_signal.id,
+                source_id=forum.id,
+                url=forum.url,
+                evidence_text="Forum users discuss a possible allocation change.",
+                support_type=SupportType.mentions,
+                source_reliability_score=35,
+            ),
+            Evidence(
+                claim_id=disputed.id,
+                source_id=forum.id,
+                url=forum.url,
+                evidence_text="Forum users disagree about cancellation.",
+                support_type=SupportType.contradicts,
+                source_reliability_score=35,
+            ),
+            Evidence(
+                claim_id=unrelated_claim.id,
+                source_id=policy.id,
+                url=policy.url,
+                evidence_text="A filing mentions startup funding.",
+                support_type=SupportType.primary_evidence,
+                source_reliability_score=90,
+            ),
+            EvidenceGap(
+                claim_id=weak_signal.id,
+                gap_type=EvidenceGapType.missing_official_confirmation,
+                description="Official NVIDIA confirmation is missing.",
+                severity=EvidenceGapSeverity.blocking,
+                status=EvidenceGapStatus.open,
+            ),
         ]
     )
     db.commit()
     build_graph(db)
-    return {"nvidia": str(nvidia.id), "official": str(official.id), "confirmed": str(confirmed.id), "rising": str(rising.id), "unrelated": str(unrelated.id), "supported": str(supported.id)}
+    return {
+        "nvidia": str(nvidia.id),
+        "official": str(official.id),
+        "confirmed": str(confirmed.id),
+        "rising": str(rising.id),
+        "unrelated": str(unrelated.id),
+        "supported": str(supported.id),
+    }
 
 
 def _create_watchlist(client):
@@ -167,11 +279,16 @@ def test_watchlist_crud_items_preferences_and_validation(client):
     invalid = client.post(f"/api/watchlists/{watchlist_id}/items", json={"targetType": "imaginary", "targetValue": "NVIDIA"})
     assert invalid.status_code == 422
 
-    missing_entity = client.post(f"/api/watchlists/{watchlist_id}/items", json={"targetType": "company", "targetValue": "NVIDIA", "targetEntityId": str(uuid4())})
+    missing_entity = client.post(
+        f"/api/watchlists/{watchlist_id}/items", json={"targetType": "company", "targetValue": "NVIDIA", "targetEntityId": str(uuid4())}
+    )
     assert missing_entity.status_code == 404
     assert missing_entity.json()["error"]["code"] == "ENTITY_NOT_FOUND"
 
-    added = client.post(f"/api/watchlists/{watchlist_id}/items", json={"targetType": "company", "targetValue": "NVIDIA", "targetEntityId": client.fixture_ids["nvidia"]})
+    added = client.post(
+        f"/api/watchlists/{watchlist_id}/items",
+        json={"targetType": "company", "targetValue": "NVIDIA", "targetEntityId": client.fixture_ids["nvidia"]},
+    )
     assert added.status_code == 201
     item_id = added.json()["item"]["id"]
     assert added.json()["item"]["matchMode"] == "exact"
@@ -204,7 +321,10 @@ def test_matching_records_reasons_scores_and_avoids_broad_keyword_overmatch(clie
 
 def test_personalized_brief_preserves_evidence_status_sections(client):
     watchlist_id = _create_watchlist(client)
-    client.post(f"/api/watchlists/{watchlist_id}/items", json={"targetType": "company", "targetValue": "NVIDIA", "targetEntityId": client.fixture_ids["nvidia"]})
+    client.post(
+        f"/api/watchlists/{watchlist_id}/items",
+        json={"targetType": "company", "targetValue": "NVIDIA", "targetEntityId": client.fixture_ids["nvidia"]},
+    )
     brief = client.get("/api/personalized/brief", params={"watchlistId": watchlist_id})
     assert brief.status_code == 200
     sections = brief.json()["sections"]
@@ -220,7 +340,15 @@ def test_personalized_brief_preserves_evidence_status_sections(client):
 
 def test_tracking_endpoints_and_source_watchlist(client):
     watchlist_id = _create_watchlist(client)
-    client.post(f"/api/watchlists/{watchlist_id}/items", json={"targetType": "source", "targetValue": "NVIDIA Blog", "targetSourceId": client.fixture_ids["official"], "matchMode": "source"})
+    client.post(
+        f"/api/watchlists/{watchlist_id}/items",
+        json={
+            "targetType": "source",
+            "targetValue": "NVIDIA Blog",
+            "targetSourceId": client.fixture_ids["official"],
+            "matchMode": "source",
+        },
+    )
 
     assert client.get(f"/api/watchlists/{watchlist_id}/matches").status_code == 200
     assert client.get(f"/api/watchlists/{watchlist_id}/events").json()["items"][0]["id"] == client.fixture_ids["confirmed"]
@@ -232,7 +360,10 @@ def test_tracking_endpoints_and_source_watchlist(client):
 
 def test_ask_watchlist_filter_keeps_evidence_requirement(client):
     watchlist_id = _create_watchlist(client)
-    client.post(f"/api/watchlists/{watchlist_id}/items", json={"targetType": "company", "targetValue": "NVIDIA", "targetEntityId": client.fixture_ids["nvidia"]})
+    client.post(
+        f"/api/watchlists/{watchlist_id}/items",
+        json={"targetType": "company", "targetValue": "NVIDIA", "targetEntityId": client.fixture_ids["nvidia"]},
+    )
     answer = client.post("/api/ask", json={"question": "What evidence supports this claim?", "watchlistId": watchlist_id})
     assert answer.status_code == 200
     assert answer.json()["citations"]

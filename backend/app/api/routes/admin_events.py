@@ -7,7 +7,7 @@ from app.api.deps import get_db
 from app.api.schemas import EventLifecycleResponse, EventTimelineResponse
 from app.api.serializers import timeline_item
 from app.services import events_service
-from app.services.timeline.lifecycle_status_calculator import calculate_lifecycle_status, recompute_lifecycle
+from app.services.timeline.lifecycle_status_calculator import recompute_lifecycle
 from app.services.timeline.timeline_builder import rebuild_event_timeline
 
 router = APIRouter(prefix="/admin/events", tags=["admin-events"])

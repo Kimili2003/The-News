@@ -106,7 +106,9 @@ def build_metrics(db: Session) -> list[dict]:
         evaluated = len(metric_rows)
         passed = sum(1 for row in metric_rows if row.passed)
         average_score = sum(float(row.score) for row in metric_rows) / evaluated if evaluated else None
-        metrics.append({"metricName": metric, "evaluated": evaluated, "passed": passed, "failed": evaluated - passed, "averageScore": average_score})
+        metrics.append(
+            {"metricName": metric, "evaluated": evaluated, "passed": passed, "failed": evaluated - passed, "averageScore": average_score}
+        )
     return metrics
 
 

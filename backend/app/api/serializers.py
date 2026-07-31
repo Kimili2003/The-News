@@ -1,5 +1,4 @@
 from decimal import Decimal
-
 from uuid import UUID
 
 from app.models import (
@@ -17,6 +16,7 @@ from app.models import (
     ExtractionRun,
     ExtractionRunStep,
     GraphBuildRun,
+    IntelligenceReport,
     PipelineRun,
     PipelineStepLog,
     QueryPlan,
@@ -32,7 +32,6 @@ from app.models import (
     TimelineItem,
     TopicGraphView,
     TopicRun,
-    IntelligenceReport,
 )
 from app.models.enums import SourceType
 from app.services.scoring.scoring_audit_logger import STATUS_ALIASES, STEP_STATUS_ALIASES

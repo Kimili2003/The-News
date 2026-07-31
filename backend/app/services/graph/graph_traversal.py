@@ -53,7 +53,9 @@ def node_by_ref(db: Session, node_type: GraphNodeType, ref_id: UUID) -> GraphNod
     return db.query(GraphNode).filter(GraphNode.node_type == node_type, GraphNode.ref_id == ref_id).one_or_none()
 
 
-def neighborhood(db: Session, node: GraphNode, *, depth: int = 1, edge_types: set[GraphEdgeType] | None = None) -> tuple[list[GraphNode], list[GraphEdge]]:
+def neighborhood(
+    db: Session, node: GraphNode, *, depth: int = 1, edge_types: set[GraphEdgeType] | None = None
+) -> tuple[list[GraphNode], list[GraphEdge]]:
     seen_node_ids = {node.id}
     frontier = {node.id}
     edges: dict[UUID, GraphEdge] = {}
@@ -75,7 +77,9 @@ def neighborhood(db: Session, node: GraphNode, *, depth: int = 1, edge_types: se
     return nodes, list(edges.values())
 
 
-def claim_evidence_path_edges(db: Session, claim_node: GraphNode, edge_types: set[GraphEdgeType] | None = None) -> list[tuple[GraphEdge, GraphNode, list[GraphEdge], list[GraphNode]]]:
+def claim_evidence_path_edges(
+    db: Session, claim_node: GraphNode, edge_types: set[GraphEdgeType] | None = None
+) -> list[tuple[GraphEdge, GraphNode, list[GraphEdge], list[GraphNode]]]:
     query = db.query(GraphEdge).filter(GraphEdge.source_node_id == claim_node.id)
     if edge_types:
         query = query.filter(GraphEdge.edge_type.in_(edge_types))

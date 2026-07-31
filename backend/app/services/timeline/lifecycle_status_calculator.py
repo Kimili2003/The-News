@@ -43,7 +43,9 @@ def calculate_lifecycle_status(event: Event) -> LifecycleResult:
         claims = session.query(Claim).filter(Claim.event_id == event.id).all()
     if not claims:
         if float(event.signal_score or 0) >= 65:
-            return LifecycleResult(EventStatus.weak_signal, ["High signal exists without reviewed claims."], ["Signal alone never confirms an event."])
+            return LifecycleResult(
+                EventStatus.weak_signal, ["High signal exists without reviewed claims."], ["Signal alone never confirms an event."]
+            )
         return LifecycleResult(EventStatus.developing, [], ["No reviewed claims are attached to this event."])
 
     support_claims = [claim for claim in claims if claim.status in {ClaimStatus.supported, ClaimStatus.confirmed}]

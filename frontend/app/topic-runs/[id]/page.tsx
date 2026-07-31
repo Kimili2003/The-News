@@ -6,19 +6,23 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ErrorState } from "@/components/common/ErrorState";
 import { LoadingState } from "@/components/common/LoadingState";
+import { PipelineProgress } from "@/components/progress/PipelineProgress";
 import {
+  analyzeTopicRun,
   askTopicGraphRag,
+  getTopicRun,
   getTopicRunGraph,
   getTopicRunReport,
   getTopicRunStatus,
   startTopicRun
 } from "@/lib/api/intelligence";
+import { safeExternalUrl } from "@/lib/safe-url";
 import type {
   IntelligenceReportItem,
   TopicGraphEdge,
   TopicGraphNode,
   TopicGraphView,
-  TopicRunStageEntry,
+  TopicRunItem,
   TopicRunStatus,
   TopicRunStatusResponse
 } from "@/types/intelligence";
@@ -27,8 +31,19 @@ const TERMINAL: ReadonlySet<TopicRunStatus> = new Set([
   "completed",
   "needs_review",
   "partial_success",
-  "failed"
+  "failed",
+  "cancelled"
 ]);
+const DETAIL_TABS = ["report", "graph", "qa"] as const;
+
+function isCrawlReady(status: TopicRunStatusResponse) {
+  return (
+    status.status === "ingesting" &&
+    status.stages.some(
+      (entry) => entry.stage === "crawl" && entry.status === "succeeded"
+    )
+  );
+}
 
 const NODE_COLOR: Record<string, string> = {
   topic: "#2563eb",
@@ -59,65 +74,11 @@ function StatusBadge({ status }: { status: TopicRunStatus }) {
     completed: "badge status-completed",
     needs_review: "badge status-needs-review",
     partial_success: "badge status-partial",
-    failed: "badge status-failed"
+    failed: "badge status-failed",
+    cancelled: "badge status-cancelled"
   };
   const cls = map[status] ?? "badge status-running";
   return <span className={cls}>{status.replaceAll("_", " ")}</span>;
-}
-
-function ProgressBlock({ status }: { status: TopicRunStatusResponse }) {
-  return (
-    <section className="topic-progress" data-testid="topic-detail-progress">
-      <h2>Pipeline progress</h2>
-      <p>
-        Current stage: <strong>{status.status.replaceAll("_", " ")}</strong>
-      </p>
-      <div className="metrics-row">
-        <Metric label="Raw items" value={status.counts.rawItems} />
-        <Metric label="Claims" value={status.counts.claims} />
-        <Metric label="Evidence" value={status.counts.evidence} />
-        <Metric label="Events" value={status.counts.events} />
-        <Metric label="Graph nodes" value={status.counts.graphNodes} />
-        <Metric label="Graph edges" value={status.counts.graphEdges} />
-      </div>
-      {status.stages.length ? (
-        <details>
-          <summary>Stage audit ({status.stages.length})</summary>
-          <ol className="reason-list">
-            {status.stages.slice(-20).map((s: TopicRunStageEntry, i) => (
-              <li key={`${s.stage}-${s.at ?? i}`}>
-                <strong>{s.stage}</strong> · {s.status}
-                {s.message ? ` — ${s.message}` : null}
-              </li>
-            ))}
-          </ol>
-        </details>
-      ) : null}
-      {status.warnings.length ? (
-        <ul className="reason-list warning-text">
-          {status.warnings.map((w, i) => (
-            <li key={i}>⚠ {w}</li>
-          ))}
-        </ul>
-      ) : null}
-      {status.errors.length ? (
-        <ul className="reason-list error-text">
-          {status.errors.map((e, i) => (
-            <li key={i}>✗ {e}</li>
-          ))}
-        </ul>
-      ) : null}
-    </section>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="metric-tile">
-      <div className="metric-value">{value}</div>
-      <div className="metric-label">{label}</div>
-    </div>
-  );
 }
 
 function ReportView({ report }: { report: IntelligenceReportItem }) {
@@ -137,8 +98,8 @@ function ReportView({ report }: { report: IntelligenceReportItem }) {
           <div>
             <div>{item.text as string}</div>
             {item.source ? <div className="muted small">via {item.source as string}</div> : null}
-            {typeof item.confidence === "number" ? (
-              <div className="small">confidence {Math.round((item.confidence as number) * 100)}%</div>
+            {typeof (item.confidenceScore ?? item.confidence) === "number" ? (
+              <div className="small">confidence {formatScore(item.confidenceScore ?? item.confidence)}%</div>
             ) : null}
           </div>
         )}
@@ -165,7 +126,7 @@ function ReportView({ report }: { report: IntelligenceReportItem }) {
       <ReportSection title="Disputed / Unclear Points" items={report.disputedPoints} variant="disputed">
         {(item) => (
           <div>
-            <strong>Claim:</strong> {item.claim as string}
+            <strong>Claim:</strong> {String(item.text ?? item.claim ?? "")}
             {item.contradiction ? <div className="error-text small">↳ {item.contradiction as string}</div> : null}
           </div>
         )}
@@ -176,7 +137,7 @@ function ReportView({ report }: { report: IntelligenceReportItem }) {
           <div>
             <div>{item.description as string}</div>
             <div className="small muted">
-              {(item.gap_type as string)?.replaceAll("_", " ") ?? "gap"} · severity{" "}
+              {String(item.gapType ?? item.gap_type ?? "gap").replaceAll("_", " ")} · severity{" "}
               {(item.severity as string) ?? "unknown"}
             </div>
           </div>
@@ -214,18 +175,21 @@ function ReportView({ report }: { report: IntelligenceReportItem }) {
         <section className="card" data-testid="report-citations">
           <h2>Citations ({report.citations.length})</h2>
           <ol className="citation-list">
-            {report.citations.map((c, i) => (
-              <li key={(c.evidenceId as string) ?? i}>
-                <code className="small">{(c.evidenceId as string)?.slice(0, 8) ?? "?"}</code>
-                <span className="badge badge-support">{(c.supportType as string) ?? "support"}</span>
-                <span>{(c.sourceName as string) ?? (c.sourceId as string) ?? "source"}</span>
-                {c.url ? (
-                  <a className="link-primary small" href={c.url as string} target="_blank" rel="noreferrer">
-                    open
-                  </a>
-                ) : null}
-              </li>
-            ))}
+            {report.citations.map((c, i) => {
+              const href = safeExternalUrl(c.url);
+              return (
+                <li key={(c.evidenceId as string) ?? i}>
+                  <code className="small">{(c.evidenceId as string)?.slice(0, 8) ?? "?"}</code>
+                  <span className="badge badge-support">{(c.supportType as string) ?? "support"}</span>
+                  <span>{(c.sourceName as string) ?? (c.sourceId as string) ?? "source"}</span>
+                  {href ? (
+                    <a className="link-primary small" href={href} target="_blank" rel="noopener noreferrer">
+                      open<span className="sr-only"> in a new tab</span>
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
           </ol>
         </section>
       ) : (
@@ -236,6 +200,11 @@ function ReportView({ report }: { report: IntelligenceReportItem }) {
       )}
     </div>
   );
+}
+
+function formatScore(value: unknown) {
+  if (typeof value !== "number") return 0;
+  return Math.round(value <= 1 ? value * 100 : value);
 }
 
 function ReportSection({
@@ -299,6 +268,15 @@ function ScoreSeparator({ report }: { report: IntelligenceReportItem }) {
   );
 }
 
+function Metric({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="metric-tile">
+      <div className="metric-value">{formatScore(value)}</div>
+      <div className="metric-label">{label}</div>
+    </div>
+  );
+}
+
 function GraphView({ graph, onNodeClick }: { graph: TopicGraphView; onNodeClick: (n: TopicGraphNode) => void }) {
   const W = 880;
   const H = 540;
@@ -314,7 +292,8 @@ function GraphView({ graph, onNodeClick }: { graph: TopicGraphView; onNodeClick:
           {graph.nodes.length} nodes, {graph.edges.length} edges. Every node references a real DB record.
         </p>
       </header>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Topic evidence graph">
+      <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Topic evidence graph">
+        <title>Topic evidence graph with selectable nodes</title>
         <defs>
           <marker id="arrowhead2" markerHeight="6" markerWidth="6" orient="auto" refX="6" refY="3">
             <path d="M0,0 L0,6 L6,3 z" fill="#94a3b8" />
@@ -349,6 +328,11 @@ function GraphView({ graph, onNodeClick }: { graph: TopicGraphView; onNodeClick:
               key={n.id}
               transform={`translate(${p.x},${p.y})`}
               onClick={() => onNodeClick(n)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                onNodeClick(n);
+              }}
               style={{ cursor: "pointer" }}
               tabIndex={0}
               role="button"
@@ -437,8 +421,9 @@ function GraphRagPanel({ topicRunId }: { topicRunId: string }) {
   }
 
   return (
-    <section className="card" data-testid="topic-detail-graphrag">
-      <h2>GraphRAG Q&amp;A</h2>
+    <section className="card graphrag-panel" data-testid="topic-detail-graphrag">
+      <span className="eyebrow">Grounded Q&amp;A</span>
+      <h2>Ask this evidence graph</h2>
       <p className="muted small">
         Answers are scoped to this run&rsquo;s evidence graph. The system returns &ldquo;insufficient evidence&rdquo; when graph paths
         cannot back the answer.
@@ -470,18 +455,21 @@ function GraphRagPanel({ topicRunId }: { topicRunId: string }) {
             <section>
               <h3 className="small">Citations ({answer.citations.length})</h3>
               <ol className="citation-list">
-                {answer.citations.map((c, i) => (
-                  <li key={i}>
-                    <code className="small">{(c.evidenceId as string)?.slice(0, 8) ?? "?"}</code>
-                    <span className="badge badge-support">{(c.supportType as string) ?? "support"}</span>
-                    <span>{(c.sourceName as string) ?? (c.sourceId as string) ?? "source"}</span>
-                    {c.url ? (
-                      <a className="link-primary small" href={c.url as string} target="_blank" rel="noreferrer">
-                        open
-                      </a>
-                    ) : null}
-                  </li>
-                ))}
+                {answer.citations.map((c, i) => {
+                  const href = safeExternalUrl(c.url);
+                  return (
+                    <li key={i}>
+                      <code className="small">{(c.evidenceId as string)?.slice(0, 8) ?? "?"}</code>
+                      <span className="badge badge-support">{(c.supportType as string) ?? "support"}</span>
+                      <span>{(c.sourceName as string) ?? (c.sourceId as string) ?? "source"}</span>
+                      {href ? (
+                        <a className="link-primary small" href={href} target="_blank" rel="noopener noreferrer">
+                          open<span className="sr-only"> in a new tab</span>
+                        </a>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ol>
             </section>
           ) : (
@@ -506,11 +494,16 @@ export default function TopicRunDetailPage() {
   const autostart = searchParams?.get("autostart") === "1";
 
   const [status, setStatus] = useState<TopicRunStatusResponse | null>(null);
+  const [topicRun, setTopicRun] = useState<TopicRunItem | null>(null);
   const [report, setReport] = useState<IntelligenceReportItem | null>(null);
   const [graph, setGraph] = useState<TopicGraphView | null>(null);
+  const [reportUnavailable, setReportUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedNode, setSelectedNode] = useState<TopicGraphNode | null>(null);
   const [activeTab, setActiveTab] = useState<"report" | "graph" | "qa">("report");
+  const [analysisStarting, setAnalysisStarting] = useState(false);
+  const [analysisStarted, setAnalysisStarted] = useState(false);
+  const [reloadGeneration, setReloadGeneration] = useState(0);
   const startCalled = useRef(false);
 
   // Polling status until terminal.
@@ -523,11 +516,18 @@ export default function TopicRunDetailPage() {
         const s = await getTopicRunStatus(id);
         if (cancelled) return;
         setStatus(s);
-        if (!TERMINAL.has(s.status)) {
+        const crawlReady = isCrawlReady(s);
+        if (!TERMINAL.has(s.status) && (!crawlReady || analysisStarted)) {
           timer = setTimeout(tick, 1500);
-        } else {
+        } else if (
+          TERMINAL.has(s.status) &&
+          s.status !== "failed" &&
+          s.status !== "cancelled"
+        ) {
           // Fetch terminal artefacts (report + graph).
-          getTopicRunReport(id).then((r) => !cancelled && setReport(r.report)).catch(() => {});
+          getTopicRunReport(id)
+            .then((r) => !cancelled && setReport(r.report))
+            .catch(() => !cancelled && setReportUnavailable(true));
           getTopicRunGraph(id).then((r) => !cancelled && setGraph(r.graph)).catch(() => {});
         }
       } catch (e) {
@@ -541,7 +541,21 @@ export default function TopicRunDetailPage() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [id]);
+  }, [analysisStarted, id, reloadGeneration]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getTopicRun(id)
+      .then((response) => {
+        if (!cancelled) setTopicRun(response.topicRun);
+      })
+      .catch(() => {
+        // Status polling remains authoritative; timing is a display enhancement.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, reloadGeneration, status?.status]);
 
   // Auto-start when ?autostart=1 was passed and run is still pending.
   useEffect(() => {
@@ -551,126 +565,265 @@ export default function TopicRunDetailPage() {
     startTopicRun(id).catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, [autostart, status, id]);
 
+  async function beginAnalysis() {
+    setError(null);
+    setAnalysisStarting(true);
+    try {
+      await analyzeTopicRun(id);
+      setAnalysisStarted(true);
+    } catch (reason) {
+      setAnalysisStarted(false);
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setAnalysisStarting(false);
+    }
+  }
+
+  function retryStatus() {
+    setError(null);
+    setStatus(null);
+    setTopicRun(null);
+    setReport(null);
+    setGraph(null);
+    setReportUnavailable(false);
+    setReloadGeneration((value) => value + 1);
+  }
+
+  function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const currentIndex = DETAIL_TABS.indexOf(activeTab);
+    const nextIndex =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? DETAIL_TABS.length - 1
+          : event.key === "ArrowRight"
+            ? (currentIndex + 1) % DETAIL_TABS.length
+            : (currentIndex - 1 + DETAIL_TABS.length) % DETAIL_TABS.length;
+    const nextTab = DETAIL_TABS[nextIndex];
+    setActiveTab(nextTab);
+    document.getElementById(`detail-tab-${nextTab}`)?.focus();
+  }
+
   if (error) {
     return (
       <div className="page-stack">
         <Link href="/topic-runs" className="link-primary small">
           ← Back to runs
         </Link>
-        <ErrorState message={error} />
+        <ErrorState message={error} onRetry={retryStatus} />
       </div>
     );
   }
 
   if (!status) return <LoadingState message="Loading topic run…" />;
 
+  const crawlReady = isCrawlReady(status);
+  const restartInterrupted = status.errors.some((message) =>
+    message.toLocaleLowerCase().includes("pipeline was interrupted by a backend restart")
+  );
+
   return (
     <div className="page-stack">
-      <section className="page-header">
+      <section className="topic-detail-header">
         <div>
           <Link href="/topic-runs" className="link-primary small">
-            ← Back to runs
+            ← History
           </Link>
           <h1>{report?.title ?? "Topic Run"}</h1>
-          <p className="muted small">
-            id <code>{id}</code> · <StatusBadge status={status.status} />
-          </p>
+          <p>Trace the brief back through its claims, evidence, relationships, and sources.</p>
         </div>
+        <StatusBadge status={status.status} />
       </section>
 
-      <ProgressBlock status={status} />
+      <PipelineProgress
+        active={!TERMINAL.has(status.status) && !crawlReady}
+        complete={
+          (TERMINAL.has(status.status) &&
+            status.status !== "failed" &&
+            status.status !== "cancelled") ||
+          crawlReady
+        }
+        failed={status.status === "failed"}
+        cancelled={status.status === "cancelled"}
+        counts={status.counts}
+        phase={crawlReady ? "crawl" : "full"}
+        progress={status.progress}
+        stages={status.stages}
+        startedAt={topicRun?.startedAt}
+        finishedAt={topicRun?.finishedAt}
+        interrupted={restartInterrupted}
+      />
 
-      {TERMINAL.has(status.status) ? (
+      {status.warnings.length || status.errors.length ? (
+        <section className="run-notices" aria-label="Run notices">
+          {status.warnings.map((warning, index) => <p className="warning-text" key={`warning-${index}`}>{warning}</p>)}
+          {status.errors.map((message, index) => <p className="error-text" key={`error-${index}`}>{message}</p>)}
+        </section>
+      ) : null}
+
+      {status.status === "cancelled" ? (
+        <section className="state state-cancelled">
+          <h2>This run was cancelled</h2>
+          <p>Completed collection work remains recorded, but no new analysis will continue for this run.</p>
+          <Link className="primary-button" href="/workspace">Start a new analysis</Link>
+        </section>
+      ) : status.status === "failed" ? (
+        <section className="state state-error">
+          <h2>This run stopped before a report was produced</h2>
+          <p>Review the notice above, then start a new analysis after correcting the configuration or source issue.</p>
+          <Link className="primary-button" href="/workspace">Start a new analysis</Link>
+        </section>
+      ) : crawlReady ? (
+        <section className="analysis-next-step">
+          <div>
+            <strong>{status.counts.rawItems ? "The collection is ready." : "No sources were collected."}</strong>
+            <span>
+              {status.counts.rawItems
+                ? "Continue with claim extraction, evidence scoring, graph construction, and the cited brief."
+                : "Enable real ingestion or broaden the source choices, then start a new analysis."}
+            </span>
+          </div>
+          {status.counts.rawItems ? (
+            <button className="primary-button" disabled={analysisStarting} onClick={() => void beginAnalysis()} type="button">
+              {analysisStarting ? "Starting analysis…" : "Analyze collection"}
+            </button>
+          ) : (
+            <Link className="primary-button" href="/workspace">Start again</Link>
+          )}
+        </section>
+      ) : TERMINAL.has(status.status) ? (
         <>
           <nav className="tab-row" role="tablist" aria-label="Topic run sections">
             <button
+              aria-controls="detail-panel-report"
               role="tab"
               data-testid="tab-report"
               aria-selected={activeTab === "report"}
               className={`tab ${activeTab === "report" ? "tab-active" : ""}`}
+              id="detail-tab-report"
               onClick={() => setActiveTab("report")}
+              onKeyDown={handleTabKeyDown}
+              tabIndex={activeTab === "report" ? 0 : -1}
+              type="button"
             >
-              Report
+              Brief
             </button>
             <button
+              aria-controls="detail-panel-graph"
               role="tab"
               data-testid="tab-graph"
               aria-selected={activeTab === "graph"}
               className={`tab ${activeTab === "graph" ? "tab-active" : ""}`}
+              id="detail-tab-graph"
               onClick={() => setActiveTab("graph")}
+              onKeyDown={handleTabKeyDown}
+              tabIndex={activeTab === "graph" ? 0 : -1}
+              type="button"
             >
               Evidence Graph
             </button>
             <button
+              aria-controls="detail-panel-qa"
               role="tab"
               data-testid="tab-qa"
               aria-selected={activeTab === "qa"}
               className={`tab ${activeTab === "qa" ? "tab-active" : ""}`}
+              id="detail-tab-qa"
               onClick={() => setActiveTab("qa")}
+              onKeyDown={handleTabKeyDown}
+              tabIndex={activeTab === "qa" ? 0 : -1}
+              type="button"
             >
               GraphRAG Q&amp;A
             </button>
           </nav>
 
           {activeTab === "report" ? (
-            report ? (
-              <ReportView report={report} />
-            ) : (
-              <LoadingState message="Loading report…" />
-            )
+            <div
+              aria-labelledby="detail-tab-report"
+              id="detail-panel-report"
+              role="tabpanel"
+              tabIndex={0}
+            >
+              {report ? (
+                <ReportView report={report} />
+              ) : reportUnavailable ? (
+                <EmptyState message="No report was produced for this run." />
+              ) : (
+                <LoadingState message="Loading report…" />
+              )}
+            </div>
           ) : null}
 
           {activeTab === "graph" ? (
-            graph ? (
-              <>
-                <GraphView graph={graph} onNodeClick={setSelectedNode} />
-                {selectedNode ? (
-                  <section className="card" data-testid="graph-node-detail">
-                    <h3>
-                      Selected · {selectedNode.type}
-                    </h3>
-                    <p>{selectedNode.label}</p>
-                    <dl className="inspector-meta small">
-                      <div>
-                        <dt>Type</dt>
-                        <dd>{selectedNode.type}</dd>
-                      </div>
-                      <div>
-                        <dt>DB record</dt>
-                        <dd>
-                          <code>{(selectedNode.ref_id ?? selectedNode.id).slice(0, 12)}</code>
-                        </dd>
-                      </div>
-                      {typeof selectedNode.confidence_score === "number" ? (
+            <div
+              aria-labelledby="detail-tab-graph"
+              id="detail-panel-graph"
+              role="tabpanel"
+              tabIndex={0}
+            >
+              {graph ? (
+                <>
+                  <GraphView graph={graph} onNodeClick={setSelectedNode} />
+                  {selectedNode ? (
+                    <section className="card" data-testid="graph-node-detail" aria-live="polite">
+                      <h3>
+                        Selected · {selectedNode.type}
+                      </h3>
+                      <p>{selectedNode.label}</p>
+                      <dl className="inspector-meta small">
                         <div>
-                          <dt>Confidence</dt>
-                          <dd>{Math.round(selectedNode.confidence_score * 100)}%</dd>
+                          <dt>Type</dt>
+                          <dd>{selectedNode.type}</dd>
                         </div>
-                      ) : null}
-                      {typeof selectedNode.signal_score === "number" ? (
                         <div>
-                          <dt>Signal</dt>
-                          <dd>{Math.round(selectedNode.signal_score * 100)}%</dd>
+                          <dt>DB record</dt>
+                          <dd>
+                            <code>{(selectedNode.ref_id ?? selectedNode.id).slice(0, 12)}</code>
+                          </dd>
                         </div>
-                      ) : null}
-                      {selectedNode.status ? (
-                        <div>
-                          <dt>Status</dt>
-                          <dd>{selectedNode.status}</dd>
-                        </div>
-                      ) : null}
-                    </dl>
-                  </section>
-                ) : (
-                  <EmptyState message="Click a node to inspect." />
-                )}
-              </>
-            ) : (
-              <EmptyState message="Graph was not built for this run." />
-            )
+                        {typeof selectedNode.confidence_score === "number" ? (
+                          <div>
+                            <dt>Confidence</dt>
+                            <dd>{formatScore(selectedNode.confidence_score)}%</dd>
+                          </div>
+                        ) : null}
+                        {typeof selectedNode.signal_score === "number" ? (
+                          <div>
+                            <dt>Signal</dt>
+                            <dd>{formatScore(selectedNode.signal_score)}%</dd>
+                          </div>
+                        ) : null}
+                        {selectedNode.status ? (
+                          <div>
+                            <dt>Status</dt>
+                            <dd>{selectedNode.status}</dd>
+                          </div>
+                        ) : null}
+                      </dl>
+                    </section>
+                  ) : (
+                    <EmptyState message="Select a node to inspect." />
+                  )}
+                </>
+              ) : (
+                <EmptyState message="Graph was not built for this run." />
+              )}
+            </div>
           ) : null}
 
-          {activeTab === "qa" ? <GraphRagPanel topicRunId={id} /> : null}
+          {activeTab === "qa" ? (
+            <div
+              aria-labelledby="detail-tab-qa"
+              id="detail-panel-qa"
+              role="tabpanel"
+              tabIndex={0}
+            >
+              <GraphRagPanel topicRunId={id} />
+            </div>
+          ) : null}
         </>
       ) : (
         <EmptyState message="Pipeline still running. The report and graph will appear when it finishes." />

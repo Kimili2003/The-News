@@ -123,7 +123,9 @@ def make_raw(db: Session, source: Source, title: str) -> RawItem:
     return item
 
 
-def make_claim(db: Session, event: Event, entity: Entity, text: str, *, status=ClaimStatus.supported, claim_type=ClaimType.reported_claim) -> Claim:
+def make_claim(
+    db: Session, event: Event, entity: Entity, text: str, *, status=ClaimStatus.supported, claim_type=ClaimType.reported_claim
+) -> Claim:
     claim = Claim(event_id=event.id, text=text, claim_type=claim_type, status=status, confidence_score=80, evidence_count=1)
     db.add(claim)
     db.flush()
@@ -149,7 +151,9 @@ def make_evidence(db: Session, claim: Claim, raw_item: RawItem, support_type: Su
 
 def seed_graph_fixture(db: Session) -> dict:
     official = make_source(db, "Official AI Lab", SourceType.official, can_confirm=True, level=EvidenceLevel.official_statement)
-    official_denial = make_source(db, "Official AI Lab Status", SourceType.official, can_confirm=True, level=EvidenceLevel.official_statement)
+    official_denial = make_source(
+        db, "Official AI Lab Status", SourceType.official, can_confirm=True, level=EvidenceLevel.official_statement
+    )
     forum = make_source(db, "Developer Forum", SourceType.forum, can_confirm=False, level=EvidenceLevel.community_signal)
     wire = make_source(db, "Wire Mirror", SourceType.news, can_confirm=False, level=EvidenceLevel.secondary_report)
     db.add(
@@ -174,15 +178,34 @@ def seed_graph_fixture(db: Session) -> dict:
     lab = Entity(name="Official AI Lab", entity_type="company")
     db.add(lab)
     db.flush()
-    event = Event(title="Official AI Lab releases Model Z", status=EventStatus.confirmed, category="ai", confidence_score=90, signal_score=30)
-    related = Event(title="Official AI Lab publishes Model Z policy", status=EventStatus.reported, category="policy", confidence_score=60, signal_score=20)
+    event = Event(
+        title="Official AI Lab releases Model Z", status=EventStatus.confirmed, category="ai", confidence_score=90, signal_score=30
+    )
+    related = Event(
+        title="Official AI Lab publishes Model Z policy",
+        status=EventStatus.reported,
+        category="policy",
+        confidence_score=60,
+        signal_score=20,
+    )
     db.add_all([event, related])
     db.flush()
-    db.add_all([EventEntity(event_id=event.id, entity_id=lab.id, role="issuer"), EventEntity(event_id=related.id, entity_id=lab.id, role="subject")])
+    db.add_all(
+        [
+            EventEntity(event_id=event.id, entity_id=lab.id, role="issuer"),
+            EventEntity(event_id=related.id, entity_id=lab.id, role="subject"),
+        ]
+    )
 
-    support_claim = make_claim(db, event, lab, "Official AI Lab released Model Z.", status=ClaimStatus.confirmed, claim_type=ClaimType.verified_fact)
-    contradiction_claim = make_claim(db, event, lab, "Official AI Lab delayed Model Z.", status=ClaimStatus.contradicted, claim_type=ClaimType.disputed_claim)
-    mention_claim = make_claim(db, event, lab, "Developers are discussing Model Z rollout.", status=ClaimStatus.unverified, claim_type=ClaimType.community_signal)
+    support_claim = make_claim(
+        db, event, lab, "Official AI Lab released Model Z.", status=ClaimStatus.confirmed, claim_type=ClaimType.verified_fact
+    )
+    contradiction_claim = make_claim(
+        db, event, lab, "Official AI Lab delayed Model Z.", status=ClaimStatus.contradicted, claim_type=ClaimType.disputed_claim
+    )
+    mention_claim = make_claim(
+        db, event, lab, "Developers are discussing Model Z rollout.", status=ClaimStatus.unverified, claim_type=ClaimType.community_signal
+    )
     related_claim = make_claim(db, related, lab, "Official AI Lab released Model Z policy.", status=ClaimStatus.supported)
 
     official_raw = make_raw(db, official, "Official release confirms Model Z")
@@ -273,7 +296,9 @@ def test_graph_build_creates_real_nodes_edges_and_is_idempotent(db_session):
     assert edge_exists(db_session, GraphEdgeType.source_has_registry)
     assert edge_exists(db_session, GraphEdgeType.event_related_to_event)
 
-    mention_claim_node = db_session.query(GraphNode).filter(GraphNode.node_type == GraphNodeType.claim, GraphNode.ref_id == ids["mention_claim"]).one()
+    mention_claim_node = (
+        db_session.query(GraphNode).filter(GraphNode.node_type == GraphNodeType.claim, GraphNode.ref_id == ids["mention_claim"]).one()
+    )
     assert (
         db_session.query(GraphEdge)
         .filter(GraphEdge.source_node_id == mention_claim_node.id, GraphEdge.edge_type == GraphEdgeType.claim_supported_by_evidence)
@@ -329,7 +354,10 @@ def test_step8b_graph_apis_work(client, db_session):
     assert history.status_code == 200
     assert history.json()["evidencePaths"]
 
-    retrieved = client.post("/api/graph/retrieve", json={"queryType": "source_comparison", "queryPayload": {"sourceIds": [str(ids["official_source"]), str(ids["wire_source"])]}})
+    retrieved = client.post(
+        "/api/graph/retrieve",
+        json={"queryType": "source_comparison", "queryPayload": {"sourceIds": [str(ids["official_source"]), str(ids["wire_source"])]}},
+    )
     assert retrieved.status_code == 200
     trace_id = retrieved.json()["traceId"]
     trace = client.get(f"/api/graph/retrieval-traces/{trace_id}")

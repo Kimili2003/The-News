@@ -1,24 +1,28 @@
 """Safe auto-review rule for TopicRun RawItems.
 
-Step 12A allows extraction to proceed without an admin review gate when the
-source is policy-trusted. Untrusted sources still go through manual review.
+Topic discovery must be useful without the retired admin-review frontend, but
+permission to extract a reported claim is not permission to confirm it.
+Application-owned ``[DISCOVERY]`` sources may therefore enter extraction with
+their restrictive SourceRegistry policy intact. Claim extraction and scoring
+still cap news, encyclopedic, and community material at unverified/reported
+or signal-only roles.
 
 A RawItem auto-approves only when:
   * it has data_origin=real_ingestion (no seed/fixture leakage)
   * its review_status is still pending (we never override admin decisions)
-  * the linked SourceRegistry entry satisfies BOTH:
+  * it came from an application-owned discovery connector, or its linked
+    SourceRegistry entry satisfies BOTH:
       - can_confirm_facts=True
       - evidence_level in TRUSTED_EVIDENCE_LEVELS
 
-For untrusted sources (news/forum/social/scraper_restricted) we leave the
-RawItem pending so admins can review before claims are extracted.
+Unregistered and user-managed untrusted sources remain pending.
 """
-from __future__ import annotations
 
-from datetime import datetime
+from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.models import (
     DataOrigin,
     EvidenceLevel,
@@ -28,7 +32,6 @@ from app.models import (
     TopicRun,
     TopicRunRawItem,
 )
-
 
 TRUSTED_EVIDENCE_LEVELS: frozenset[EvidenceLevel] = frozenset(
     {
@@ -78,26 +81,24 @@ def auto_review_topic_raw_items(db: Session, topic_run: TopicRun) -> dict:
             skipped_already_reviewed.append(raw_id)
             continue
 
-        registry = (
-            db.query(SourceRegistry)
-            .filter(SourceRegistry.source_id == raw.source_id)
-            .one_or_none()
-        )
+        registry = db.query(SourceRegistry).filter(SourceRegistry.source_id == raw.source_id).one_or_none()
         if registry is None:
             skipped_untrusted.append(raw_id)
             continue
 
-        if not registry.can_confirm_facts:
-            skipped_untrusted.append(raw_id)
-            continue
-
-        if registry.evidence_level not in TRUSTED_EVIDENCE_LEVELS:
+        is_application_discovery = bool(raw.source and raw.source.name.startswith("[DISCOVERY]"))
+        is_policy_trusted = bool(registry.can_confirm_facts and registry.evidence_level in TRUSTED_EVIDENCE_LEVELS)
+        if not is_application_discovery and not is_policy_trusted:
             skipped_untrusted.append(raw_id)
             continue
 
         raw.review_status = RawItemReviewStatus.reviewed
-        raw.reviewed_at = datetime.utcnow()
-        raw.review_notes = "auto_approved: trusted SourceRegistry entry"
+        raw.reviewed_at = utc_now()
+        raw.review_notes = (
+            "auto_approved_for_limited_extraction: application discovery policy"
+            if is_application_discovery and not is_policy_trusted
+            else "auto_approved: trusted SourceRegistry entry"
+        )
         approved.append(raw_id)
 
     db.flush()

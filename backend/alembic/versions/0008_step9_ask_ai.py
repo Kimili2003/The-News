@@ -4,10 +4,12 @@ Revision ID: 0008_step9_ask_ai
 Revises: 0007_step8b_evidence_graph
 Create Date: 2026-06-05
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0008_step9_ask_ai"
 down_revision: str | None = "0007_step8b_evidence_graph"

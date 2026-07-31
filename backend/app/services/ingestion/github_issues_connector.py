@@ -6,34 +6,45 @@ Endpoint (unauthenticated, 10 reqs/min)::
 
 Captures both open and closed issues across all public repos.
 """
+
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
-from urllib.parse import quote_plus
+from urllib.parse import urlencode
 
-from app.services.ingestion.http import open_url
+from app.services.ingestion.http import ingestion_user_agent, open_url
 from app.services.ingestion.types import ConnectorResult, FetchedItem
 
 
 def fetch(url: str, *, limit: int = 10, opener=None) -> ConnectorResult:
     opener = opener or open_url
     query = url
-    qstr = f"{query}+in:title,body+is:issue"
-    api_url = (
-        f"https://api.github.com/search/issues?q={quote_plus(qstr)}"
-        f"&sort=updated&per_page={min(limit, 20)}"
+    api_url = "https://api.github.com/search/issues?" + urlencode(
+        {
+            "q": f"{query} in:title,body is:issue",
+            "sort": "updated",
+            "per_page": str(min(max(limit, 1), 20)),
+        }
     )
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "evidence-intel/0.1",
+        "User-Agent": ingestion_user_agent(),
         "X-GitHub-Api-Version": "2022-11-28",
     }
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     try:
         with opener(api_url, timeout=15, headers=headers) as response:
             data = json.loads(response.read())
     except Exception as exc:  # noqa: BLE001
-        return ConnectorResult(items=[], skipped=True, message=f"github_issues failed: {exc}")
+        return ConnectorResult(
+            items=[],
+            skipped=True,
+            message=f"github_issues failed: {type(exc).__name__}",
+        )
 
     issues = data.get("items") or []
     items: list[FetchedItem] = []
@@ -59,7 +70,7 @@ def fetch(url: str, *, limit: int = 10, opener=None) -> ConnectorResult:
                     "repository": repo_path,
                     "state": state,
                     "comments": comments,
-                    "labels": [l.get("name") for l in (issue.get("labels") or []) if l.get("name")],
+                    "labels": [label.get("name") for label in (issue.get("labels") or []) if label.get("name")],
                 },
             )
         )

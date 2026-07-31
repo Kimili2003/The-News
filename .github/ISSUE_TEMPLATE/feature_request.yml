@@ -1,0 +1,67 @@
+name: Feature request
+description: Propose a focused improvement to THENEWS.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Explain the research problem first. Proposals should preserve provenance,
+        uncertainty, source policy, and the separation between evidence and signal.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user or research problem is currently difficult to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Proposed outcome
+      description: Describe the behavior and user experience, not only an implementation.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What existing workflow or simpler approach did you consider?
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and safety impact
+      description: Explain effects on provenance, confidence, privacy, source terms, retention, or outbound access.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary area
+      options:
+        - Collection or external connectors
+        - Analysis, RAG, or GraphRAG
+        - Frontend
+        - API
+        - Database or migrations
+        - Documentation or tooling
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and discussions for similar proposals.
+          required: true
+        - label: I have not included confidential data or credentials.
+          required: true

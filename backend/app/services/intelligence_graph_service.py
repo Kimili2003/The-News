@@ -6,9 +6,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.serializers import number
 from app.models import Claim, DataOrigin, Entity, Event, Evidence, RawItem, Source
-from app.models.enums import ClaimStatus, SupportType
+from app.models.enums import SupportType
 from app.services.data_origin_guard import claim_lineage_allowed, event_lineage_allowed, evidence_lineage_allowed, query_without_dev_origins
-
 
 MAX_EVENTS = 8
 MAX_CLAIMS = 12
@@ -91,7 +90,14 @@ def build_goal_graph(db: Session, *, goal: str, limit: int = 20) -> dict:
 
     for event in events:
         event_node = _add_event(add_node, event)
-        add_edge(goal_node, event_node, "goal_matches_event", "matches event", "The goal matched this event title, summary, category, or a linked claim/raw item.", strength=0.95)
+        add_edge(
+            goal_node,
+            event_node,
+            "goal_matches_event",
+            "matches event",
+            "The goal matched this event title, summary, category, or a linked claim/raw item.",
+            strength=0.95,
+        )
         _add_event_neighbors(add_node, add_edge, event)
 
     for claim in claims:
@@ -101,12 +107,21 @@ def build_goal_graph(db: Session, *, goal: str, limit: int = 20) -> dict:
 
     for raw_item in raw_items:
         raw_node = _add_raw_item(add_node, raw_item)
-        add_edge(goal_node, raw_node, "goal_matches_raw_item", "matches raw item", "The goal matched a fetched raw source record.", strength=0.72)
+        add_edge(
+            goal_node, raw_node, "goal_matches_raw_item", "matches raw item", "The goal matched a fetched raw source record.", strength=0.72
+        )
         _add_raw_item_neighbors(add_node, add_edge, raw_item)
 
     for source in sources:
         source_node = _add_source(add_node, source)
-        add_edge(goal_node, source_node, "goal_matches_source", "matches source", "The goal matched this source name, URL, or description.", strength=0.7)
+        add_edge(
+            goal_node,
+            source_node,
+            "goal_matches_source",
+            "matches source",
+            "The goal matched this source name, URL, or description.",
+            strength=0.7,
+        )
         _add_source_neighbors(add_node, add_edge, source)
 
     limitations = [
@@ -147,7 +162,9 @@ def _search_events(db: Session, pattern: str, *, limit: int) -> list[Event]:
 
 def _search_claims(db: Session, pattern: str, *, limit: int) -> list[Claim]:
     claims = (
-        query_without_dev_origins(db.query(Claim).options(joinedload(Claim.event), joinedload(Claim.evidence_items).joinedload(Evidence.source)), Claim)
+        query_without_dev_origins(
+            db.query(Claim).options(joinedload(Claim.event), joinedload(Claim.evidence_items).joinedload(Evidence.source)), Claim
+        )
         .filter(Claim.text.ilike(pattern))
         .order_by(Claim.confidence_score.desc(), Claim.created_at.desc())
         .limit(limit)
@@ -161,7 +178,11 @@ def _search_raw_items(db: Session, pattern: str, *, limit: int) -> list[RawItem]
         db.query(RawItem)
         .options(joinedload(RawItem.source), joinedload(RawItem.event_items))
         .filter(RawItem.data_origin.notin_([DataOrigin.seed, DataOrigin.fixture]))
-        .filter(or_(RawItem.title.ilike(pattern), RawItem.snippet.ilike(pattern), RawItem.raw_text.ilike(pattern), RawItem.author.ilike(pattern)))
+        .filter(
+            or_(
+                RawItem.title.ilike(pattern), RawItem.snippet.ilike(pattern), RawItem.raw_text.ilike(pattern), RawItem.author.ilike(pattern)
+            )
+        )
         .order_by(RawItem.fetched_at.desc(), RawItem.created_at.desc())
         .limit(limit)
         .all()
@@ -290,7 +311,14 @@ def _add_event_neighbors(add_node, add_edge, event: Event) -> None:
     event_node = _add_event(add_node, event)
     for link in event.event_entities:
         entity_node = _add_entity(add_node, link.entity)
-        add_edge(event_node, entity_node, "event_involves_entity", "involves", f"Event involves entity as {link.role or 'related entity'}.", strength=0.68)
+        add_edge(
+            event_node,
+            entity_node,
+            "event_involves_entity",
+            "involves",
+            f"Event involves entity as {link.role or 'related entity'}.",
+            strength=0.68,
+        )
     for claim in event.claims[:MAX_CLAIMS]:
         if not claim_lineage_allowed(claim):
             continue
@@ -300,7 +328,14 @@ def _add_event_neighbors(add_node, add_edge, event: Event) -> None:
     for event_item in event.event_items[:MAX_RAW_ITEMS]:
         if event_item.raw_item and event_item.raw_item.data_origin not in {DataOrigin.seed, DataOrigin.fixture}:
             raw_node = _add_raw_item(add_node, event_item.raw_item)
-            add_edge(event_node, raw_node, "event_has_raw_item", "based on raw item", "The raw source record is attached to this event.", strength=0.6)
+            add_edge(
+                event_node,
+                raw_node,
+                "event_has_raw_item",
+                "based on raw item",
+                "The raw source record is attached to this event.",
+                strength=0.6,
+            )
             _add_raw_item_neighbors(add_node, add_edge, event_item.raw_item)
 
 
@@ -311,23 +346,48 @@ def _add_claim_neighbors(add_node, add_edge, claim: Claim) -> None:
         add_edge(event_node, claim_node, "event_has_claim", "has claim", "This claim is stored under the event.", strength=0.82)
     for link in claim.claim_entities:
         entity_node = _add_entity(add_node, link.entity)
-        add_edge(claim_node, entity_node, "claim_mentions_entity", "mentions", f"Claim references entity as {link.role or 'related entity'}.", strength=0.54)
+        add_edge(
+            claim_node,
+            entity_node,
+            "claim_mentions_entity",
+            "mentions",
+            f"Claim references entity as {link.role or 'related entity'}.",
+            strength=0.54,
+        )
     for evidence in claim.evidence_items:
         if not evidence_lineage_allowed(evidence):
             continue
         evidence_node = _add_evidence(add_node, evidence)
         label = _support_label(evidence.support_type)
-        add_edge(claim_node, evidence_node, "claim_evidence", label, f"Evidence relation is {evidence.support_type.value}.", strength=0.9 if evidence.support_type in {SupportType.supports, SupportType.primary_evidence} else 0.72)
+        add_edge(
+            claim_node,
+            evidence_node,
+            "claim_evidence",
+            label,
+            f"Evidence relation is {evidence.support_type.value}.",
+            strength=0.9 if evidence.support_type in {SupportType.supports, SupportType.primary_evidence} else 0.72,
+        )
         if evidence.source:
             source_node = _add_source(add_node, evidence.source)
-            add_edge(evidence_node, source_node, "evidence_from_source", "from source", "Evidence is attributed to this source.", strength=0.78)
+            add_edge(
+                evidence_node, source_node, "evidence_from_source", "from source", "Evidence is attributed to this source.", strength=0.78
+            )
         if evidence.raw_item:
             raw_node = _add_raw_item(add_node, evidence.raw_item)
-            add_edge(evidence_node, raw_node, "evidence_from_raw_item", "from raw item", "Evidence was extracted from this raw source record.", strength=0.72)
+            add_edge(
+                evidence_node,
+                raw_node,
+                "evidence_from_raw_item",
+                "from raw item",
+                "Evidence was extracted from this raw source record.",
+                strength=0.72,
+            )
             _add_raw_item_neighbors(add_node, add_edge, evidence.raw_item)
     for gap in claim.evidence_gaps:
         gap_node = _add_gap(add_node, gap)
-        add_edge(claim_node, gap_node, "claim_has_evidence_gap", "evidence gap", "The claim still has an explicit evidence gap.", strength=0.7)
+        add_edge(
+            claim_node, gap_node, "claim_has_evidence_gap", "evidence gap", "The claim still has an explicit evidence gap.", strength=0.7
+        )
 
 
 def _add_raw_item_neighbors(add_node, add_edge, raw_item: RawItem) -> None:
@@ -351,7 +411,14 @@ def _add_source_neighbors(add_node, add_edge, source: Source) -> None:
         add_edge(evidence_node, source_node, "evidence_from_source", "from source", "Evidence is attributed to this source.", strength=0.78)
         if evidence.claim and claim_lineage_allowed(evidence.claim):
             claim_node = _add_claim(add_node, evidence.claim)
-            add_edge(claim_node, evidence_node, "claim_evidence", _support_label(evidence.support_type), f"Evidence relation is {evidence.support_type.value}.", strength=0.82)
+            add_edge(
+                claim_node,
+                evidence_node,
+                "claim_evidence",
+                _support_label(evidence.support_type),
+                f"Evidence relation is {evidence.support_type.value}.",
+                strength=0.82,
+            )
 
 
 def _support_label(support_type: SupportType) -> str:

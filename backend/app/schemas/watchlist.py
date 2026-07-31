@@ -42,4 +42,3 @@ class WatchlistItemRead(WatchlistItemBase):
 
     id: UUID
     created_at: datetime
-

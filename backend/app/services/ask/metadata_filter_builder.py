@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models import Claim, ClaimEntity, Entity, Event, Evidence, EvidenceIndependenceGroup, Source, SourceRegistry, SupportType
+from app.models import Claim, ClaimEntity, Entity, Event, Evidence, SupportType
 from app.models.enums import ClaimStatus, ClaimType, EvidenceLevel, SourceType
 from app.services.ask.ask_schemas import AskFilters
 from app.services.data_origin_guard import evidence_lineage_allowed, query_without_dev_origins
@@ -130,7 +130,9 @@ def evidence_passes_filters(db: Session, evidence: Evidence, filters: RetrievalF
         return False
     if filters.date_to and evidence.extracted_at > filters.date_to:
         return False
-    if not filters.include_community_signals and (claim.claim_type == ClaimType.community_signal or source.source_type in COMMUNITY_SOURCE_TYPES):
+    if not filters.include_community_signals and (
+        claim.claim_type == ClaimType.community_signal or source.source_type in COMMUNITY_SOURCE_TYPES
+    ):
         return False
     if not filters.include_disputed and claim.status in DISPUTED_STATUSES:
         return False
@@ -148,7 +150,10 @@ def is_primary_evidence(evidence: Evidence) -> bool:
     return evidence.support_type == SupportType.primary_evidence or bool(registry and registry.evidence_level in PRIMARY_LEVELS)
 
 
-def source_policy_allows_support(evidence: Evidence) -> tuple[bool, str | None]:
+def source_policy_allows_support(
+    db: Session,
+    evidence: Evidence,
+) -> tuple[bool, str | None]:
     registry = evidence.source.registry
     if registry is None:
         return False, "Source has no registry policy."
@@ -157,7 +162,9 @@ def source_policy_allows_support(evidence: Evidence) -> tuple[bool, str | None]:
     if evidence.support_type == SupportType.supports and registry.can_confirm_facts and not registry.requires_corroboration:
         return True, None
     if evidence.support_type == SupportType.supports and registry.can_confirm_facts:
-        return True, "Source policy allows support but requires corroboration."
+        if independent_source_count(db, evidence.claim_id) >= 2:
+            return True, "Source policy requires corroboration; the independent-source threshold was met."
+        return False, "Source policy requires corroboration, but fewer than two independent sources are available."
     return False, "Source policy does not allow this evidence to confirm facts."
 
 
@@ -167,8 +174,18 @@ def claim_matches_entity(claim: Claim, entity_name: str) -> bool:
 
 
 def independent_source_count(db: Session, claim_id: UUID) -> int:
-    groups = db.query(EvidenceIndependenceGroup).filter(EvidenceIndependenceGroup.claim_id == claim_id).all()
-    if groups:
-        return sum(max(group.independent_source_count, 1) for group in groups)
-    evidence = db.query(Evidence).filter(Evidence.claim_id == claim_id).all()
-    return len({item.source_id for item in evidence})
+    """Count independent roots from current source relationships.
+
+    Stored independence groups remain useful reporting snapshots, but access
+    control and citation validation must not trust a stale snapshot after a
+    source relationship changes.
+    """
+    from app.services.source_intelligence_service import _root_for_source
+
+    source_ids = {source_id for (source_id,) in (db.query(Evidence.source_id).filter(Evidence.claim_id == claim_id).distinct().all())}
+    roots_with_independent_support: set[UUID] = set()
+    for source_id in source_ids:
+        root_id, independent, _ = _root_for_source(db, source_id)
+        if independent:
+            roots_with_independent_support.add(root_id)
+    return len(roots_with_independent_support)

@@ -1,17 +1,16 @@
-from datetime import datetime
-
 from sqlalchemy.orm import Session
 
+from app.core.time import utc_now
 from app.models import ExtractionRun, ExtractionRunStep, PipelineRunStatus, PipelineStepStatus
 
 
 def start_run(run: ExtractionRun) -> None:
     run.status = PipelineRunStatus.running
-    run.started_at = datetime.utcnow()
+    run.started_at = utc_now()
 
 
 def finish_run(run: ExtractionRun) -> None:
-    run.finished_at = datetime.utcnow()
+    run.finished_at = utc_now()
     if run.error_count:
         run.status = PipelineRunStatus.partial if run.output_count else PipelineRunStatus.failed
     else:
@@ -39,8 +38,8 @@ def log_step(
         error_count=error_count,
         message=message,
         details=details,
-        started_at=datetime.utcnow(),
-        finished_at=datetime.utcnow(),
+        started_at=utc_now(),
+        finished_at=utc_now(),
     )
     db.add(step)
     run.output_count += output_count

@@ -19,13 +19,13 @@ from app.models import (
     Event,
     EventItem,
     EventStatus,
+    Evidence,
+    EvidenceGap,
+    EvidenceGapType,
     ExtractionReviewItem,
     ExtractionReviewStatus,
     ExtractionReviewType,
     ExtractionRun,
-    Evidence,
-    EvidenceGap,
-    EvidenceGapType,
     IngestionMethod,
     PipelineRunStatus,
     RawItem,
@@ -38,13 +38,14 @@ from app.models import (
 )
 from app.services.extraction import extraction_runner
 from app.services.extraction.extraction_schemas import (
-    ClaimExtractionResult,
-    ContradictionDetectionResult,
-    EntityExtractionResult,
     EvidenceClassificationResult,
     EvidenceSpanExtractionResult,
 )
-from app.services.extraction.extraction_validator import ExtractionValidationError, validate_evidence_classification, validate_evidence_span_result
+from app.services.extraction.extraction_validator import (
+    ExtractionValidationError,
+    validate_evidence_classification,
+    validate_evidence_span_result,
+)
 from app.services.extraction.llm_provider import set_default_provider
 
 
@@ -123,12 +124,7 @@ class MockProvider:
         self.calls.append(("classify_evidence_support", claim, evidence_span, source_context))
         result = self.classification_result
         if result.get("items"):
-            result = {
-                "items": [
-                    item | {"claimText": claim.text, "evidenceSpan": evidence_span}
-                    for item in result["items"]
-                ]
-            }
+            result = {"items": [item | {"claimText": claim.text, "evidenceSpan": evidence_span} for item in result["items"]]}
         return result
 
     def detect_contradictions(self, claims, evidence_items, event_context=None):
@@ -198,7 +194,9 @@ def add_source(
     return source
 
 
-def add_raw_item(db: Session, source: Source, *, attached: bool = True, text: str | None = None, data_origin: DataOrigin = DataOrigin.manual) -> RawItem:
+def add_raw_item(
+    db: Session, source: Source, *, attached: bool = True, text: str | None = None, data_origin: DataOrigin = DataOrigin.manual
+) -> RawItem:
     raw_item = RawItem(
         source_id=source.id,
         url="https://example.invalid/item",
@@ -430,7 +428,14 @@ def test_news_source_creates_reported_claim_and_secondary_report_gap(db_session)
                 }
             ]
         },
-        span_result={"spans": [{"claimText": "News outlet reports Official AI Lab released Model Z.", "evidenceSpan": "News outlet reports Official AI Lab released Model Z"}]},
+        span_result={
+            "spans": [
+                {
+                    "claimText": "News outlet reports Official AI Lab released Model Z.",
+                    "evidenceSpan": "News outlet reports Official AI Lab released Model Z",
+                }
+            ]
+        },
         classification_result={
             "items": [
                 {
@@ -569,7 +574,9 @@ def test_mentions_and_context_are_reviewable_but_not_supports(db_session):
 
 
 def test_invented_evidence_span_is_rejected(db_session):
-    raw_item = add_raw_item(db_session, add_source(db_session, source_type=SourceType.news, can_confirm=False, evidence_level="secondary_report"))
+    raw_item = add_raw_item(
+        db_session, add_source(db_session, source_type=SourceType.news, can_confirm=False, evidence_level="secondary_report")
+    )
 
     with pytest.raises(ExtractionValidationError) as exc:
         validate_evidence_span_result(
@@ -581,7 +588,9 @@ def test_invented_evidence_span_is_rejected(db_session):
 
 
 def test_secondary_report_is_not_primary_evidence(db_session):
-    raw_item = add_raw_item(db_session, add_source(db_session, source_type=SourceType.news, can_confirm=False, evidence_level="secondary_report"))
+    raw_item = add_raw_item(
+        db_session, add_source(db_session, source_type=SourceType.news, can_confirm=False, evidence_level="secondary_report")
+    )
 
     with pytest.raises(ExtractionValidationError) as exc:
         validate_evidence_classification(
@@ -689,7 +698,9 @@ def test_review_reject_revision_404_and_status_endpoints(client, db_session):
     run_id = client.post(f"/api/admin/raw-items/{raw_item.id}/run-extraction").json()["extractionRun"]["id"]
     reviews = client.get("/api/admin/extraction-review-items?reviewType=claim").json()["items"]
 
-    revision = client.post(f"/api/admin/extraction-review-items/{reviews[0]['id']}/request-revision", json={"reviewerNotes": "Tighten span."})
+    revision = client.post(
+        f"/api/admin/extraction-review-items/{reviews[0]['id']}/request-revision", json={"reviewerNotes": "Tighten span."}
+    )
     rejected = client.post(f"/api/admin/extraction-review-items/{reviews[0]['id']}/reject", json={"reviewerNotes": "Not atomic."})
     missing = client.get(f"/api/admin/extraction-review-items/{uuid4()}")
     status = client.get(f"/api/admin/raw-items/{raw_item.id}/extraction-status").json()

@@ -1,10 +1,10 @@
 from uuid import UUID
 
-from sqlalchemy import Boolean, Enum, ForeignKey, Index, JSON, Numeric, Text, UniqueConstraint, text
+from sqlalchemy import JSON, Boolean, Enum, ForeignKey, Index, Numeric, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
-from app.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.models.enums import WatchlistMatchedObjectType, WatchlistMatchMode, WatchlistTargetType
 
 
@@ -16,12 +16,20 @@ class Watchlist(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
 
     items: Mapped[list["WatchlistItem"]] = relationship(back_populates="watchlist", cascade="all, delete-orphan")
-    preferences: Mapped["WatchlistPreference | None"] = relationship(back_populates="watchlist", cascade="all, delete-orphan", uselist=False)
+    preferences: Mapped["WatchlistPreference | None"] = relationship(
+        back_populates="watchlist", cascade="all, delete-orphan", uselist=False
+    )
     matches: Mapped[list["WatchlistMatch"]] = relationship(back_populates="watchlist", cascade="all, delete-orphan")
 
 
 class WatchlistItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "watchlist_items"
+    __table_args__ = (
+        Index("ix_watchlist_items_watchlist_id", "watchlist_id"),
+        Index("ix_watchlist_items_target_type", "target_type"),
+        Index("ix_watchlist_items_entity_id", "entity_id"),
+        Index("ix_watchlist_items_source_id", "source_id"),
+    )
 
     watchlist_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("watchlists.id"), nullable=False)
     target_type: Mapped[WatchlistTargetType] = mapped_column(
@@ -78,7 +86,13 @@ class WatchlistMatch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     target_value: Mapped[str] = mapped_column(Text, nullable=False)
     matched_object_type: Mapped[WatchlistMatchedObjectType] = mapped_column(
-        Enum(WatchlistMatchedObjectType, name="watchlist_matched_object_type", native_enum=False, create_constraint=True, validate_strings=True),
+        Enum(
+            WatchlistMatchedObjectType,
+            name="watchlist_matched_object_type",
+            native_enum=False,
+            create_constraint=True,
+            validate_strings=True,
+        ),
         nullable=False,
     )
     matched_object_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)

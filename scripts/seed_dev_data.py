@@ -3,17 +3,17 @@
 This script creates hand-authored development fixtures. It does not represent
 real ingestion, extraction, evidence linking, scoring, or pipeline output.
 """
-from datetime import datetime
+
 from pathlib import Path
 from sys import path
-from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 path.insert(0, str(BACKEND))
 
-from app.db.session import SessionLocal  # noqa: E402
-from app.models import (  # noqa: E402
+from app.core.time import utc_now
+from app.db.session import SessionLocal
+from app.models import (
     Claim,
     ClaimEntity,
     ClaimStatus,
@@ -22,24 +22,24 @@ from app.models import (  # noqa: E402
     CommunitySignal,
     DataOrigin,
     Entity,
-    EvidenceGap,
-    EvidenceGapSeverity,
-    EvidenceGapType,
-    EvidenceIndependenceGroup,
-    EvidenceLevel,
     Event,
     EventEntity,
     EventItem,
     EventStatus,
     Evidence,
+    EvidenceGap,
+    EvidenceGapSeverity,
+    EvidenceGapType,
+    EvidenceIndependenceGroup,
+    EvidenceLevel,
     IngestionMethod,
-    RawItemReviewStatus,
     PipelineRunStatus,
     PipelineStepStatus,
+    RawItem,
+    RawItemReviewStatus,
     ScoreExplanation,
     ScoringRun,
     ScoringRunStep,
-    RawItem,
     Sentiment,
     Source,
     SourceRegistry,
@@ -51,10 +51,18 @@ from app.models import (  # noqa: E402
     TimelineItem,
     TosRiskLevel,
 )
-from app.services.data_origin_guard import ensure_seed_data_allowed  # noqa: E402
+from app.services.data_origin_guard import ensure_seed_data_allowed
 
 DEV_EVENT_TITLE = "[DEV SEED] AI policy update evidence-linking example"
-SEED_ORIGIN_MODELS = (RawItem, Event, Claim, Evidence, Entity, CommunitySignal, TimelineItem)
+SEED_ORIGIN_MODELS = (
+    RawItem,
+    Event,
+    Claim,
+    Evidence,
+    Entity,
+    CommunitySignal,
+    TimelineItem,
+)
 
 
 def _stamp_seed_object(obj) -> None:
@@ -62,7 +70,9 @@ def _stamp_seed_object(obj) -> None:
         obj.data_origin = DataOrigin.seed
     if isinstance(obj, RawItem):
         metadata = obj.ingestion_metadata or {}
-        metadata.update({"dataOrigin": DataOrigin.seed.value, "seed": True, "fixture": True})
+        metadata.update(
+            {"dataOrigin": DataOrigin.seed.value, "seed": True, "fixture": True}
+        )
         obj.ingestion_metadata = metadata
 
 
@@ -83,18 +93,31 @@ def _mark_dev_seed_origins(db) -> None:
     if dev_event_ids:
         for claim in db.query(Claim).filter(Claim.event_id.in_(dev_event_ids)).all():
             _stamp_seed_object(claim)
-        for signal in db.query(CommunitySignal).filter(CommunitySignal.event_id.in_(dev_event_ids)).all():
+        for signal in (
+            db.query(CommunitySignal)
+            .filter(CommunitySignal.event_id.in_(dev_event_ids))
+            .all()
+        ):
             _stamp_seed_object(signal)
-        for item in db.query(TimelineItem).filter(TimelineItem.event_id.in_(dev_event_ids)).all():
+        for item in (
+            db.query(TimelineItem)
+            .filter(TimelineItem.event_id.in_(dev_event_ids))
+            .all()
+        ):
             _stamp_seed_object(item)
     if dev_event_ids or dev_raw_item_ids:
         evidence_query = db.query(Evidence).join(Claim, Evidence.claim_id == Claim.id)
         if dev_event_ids and dev_raw_item_ids:
-            evidence_query = evidence_query.filter((Claim.event_id.in_(dev_event_ids)) | (Evidence.raw_item_id.in_(dev_raw_item_ids)))
+            evidence_query = evidence_query.filter(
+                (Claim.event_id.in_(dev_event_ids))
+                | (Evidence.raw_item_id.in_(dev_raw_item_ids))
+            )
         elif dev_event_ids:
             evidence_query = evidence_query.filter(Claim.event_id.in_(dev_event_ids))
         else:
-            evidence_query = evidence_query.filter(Evidence.raw_item_id.in_(dev_raw_item_ids))
+            evidence_query = evidence_query.filter(
+                Evidence.raw_item_id.in_(dev_raw_item_ids)
+            )
         for item in evidence_query.all():
             _stamp_seed_object(item)
 
@@ -190,7 +213,7 @@ def main() -> None:
             title="[DEV SEED] Official policy release",
             snippet="Official policy office publishes final AI model reporting requirements.",
             raw_text="Development seed fixture only. This is not fetched pipeline output.",
-            published_at=datetime.utcnow(),
+            published_at=utc_now(),
             raw_hash="dev-seed-official-policy",
             source_type=SourceType.government,
         )
@@ -200,7 +223,7 @@ def main() -> None:
             title="[DEV SEED] News analysis of policy impact",
             snippet="Analysts report startups may need additional compliance reviews.",
             raw_text="Development seed fixture only. This is not fetched pipeline output.",
-            published_at=datetime.utcnow(),
+            published_at=utc_now(),
             raw_hash="dev-seed-news-analysis",
             source_type=SourceType.news,
         )
@@ -210,7 +233,7 @@ def main() -> None:
             title="[DEV SEED] Developer discussion about policy",
             snippet="Developers discuss possible open-source model impact.",
             raw_text="Development seed fixture only. This is not fetched pipeline output.",
-            published_at=datetime.utcnow(),
+            published_at=utc_now(),
             raw_hash="dev-seed-forum-discussion",
             source_type=SourceType.forum,
         )
@@ -225,8 +248,8 @@ def main() -> None:
             importance_score=65,
             confidence_score=72,
             signal_score=48,
-            first_seen_at=datetime.utcnow(),
-            last_updated_at=datetime.utcnow(),
+            first_seen_at=utc_now(),
+            last_updated_at=utc_now(),
         )
         db.add(event)
         db.flush()
@@ -242,9 +265,15 @@ def main() -> None:
 
         db.add_all(
             [
-                EventItem(event_id=event.id, raw_item_id=official_raw.id, relevance_score=95),
-                EventItem(event_id=event.id, raw_item_id=news_raw.id, relevance_score=80),
-                EventItem(event_id=event.id, raw_item_id=forum_raw.id, relevance_score=50),
+                EventItem(
+                    event_id=event.id, raw_item_id=official_raw.id, relevance_score=95
+                ),
+                EventItem(
+                    event_id=event.id, raw_item_id=news_raw.id, relevance_score=80
+                ),
+                EventItem(
+                    event_id=event.id, raw_item_id=forum_raw.id, relevance_score=50
+                ),
                 EventEntity(event_id=event.id, entity_id=entity.id, role="issuer"),
             ]
         )
@@ -281,7 +310,9 @@ def main() -> None:
 
         db.add_all(
             [
-                ClaimEntity(claim_id=confirmed_claim.id, entity_id=entity.id, role="issuer"),
+                ClaimEntity(
+                    claim_id=confirmed_claim.id, entity_id=entity.id, role="issuer"
+                ),
                 Evidence(
                     claim_id=confirmed_claim.id,
                     source_id=official_source.id,
@@ -317,12 +348,12 @@ def main() -> None:
                     volume_score=48,
                     sentiment=Sentiment.mixed,
                     credibility_score=25,
-                    first_seen_at=datetime.utcnow(),
-                    last_seen_at=datetime.utcnow(),
+                    first_seen_at=utc_now(),
+                    last_seen_at=utc_now(),
                 ),
                 TimelineItem(
                     event_id=event.id,
-                    happened_at=datetime.utcnow(),
+                    happened_at=utc_now(),
                     description="Development seed timeline item for the official policy publication.",
                     source_id=official_source.id,
                     raw_item_id=official_raw.id,
@@ -347,7 +378,7 @@ def main() -> None:
                     signal_usefulness=20,
                     sample_size=20,
                     confidence_interval=8,
-                    last_evaluated_at=datetime.utcnow(),
+                    last_evaluated_at=utc_now(),
                     notes="[DEV SEED] Domain-specific reliability ledger entry.",
                 ),
             ]
@@ -395,7 +426,16 @@ def main() -> None:
             reliability_score=20,
             domain_expertise=["community signal"],
         )
-        db.add_all([company_blog_source, arxiv_source, github_source, hn_source, review_source, prohibited_source])
+        db.add_all(
+            [
+                company_blog_source,
+                arxiv_source,
+                github_source,
+                hn_source,
+                review_source,
+                prohibited_source,
+            ]
+        )
         db.flush()
         db.add_all(
             [
@@ -499,7 +539,7 @@ def main() -> None:
                 title="[DEV SEED] Step 5 raw item awaiting admin review",
                 snippet="Development fixture for RawItem admin review; not fetched production output.",
                 raw_text="Development fixture only. This is not fetched pipeline output and contains no extracted claims.",
-                published_at=datetime.utcnow(),
+                published_at=utc_now(),
                 raw_hash="dev-seed-step5-raw-hash",
                 content_hash="dev-seed-step5-content-hash",
                 source_type=SourceType.news,
@@ -520,12 +560,16 @@ def main() -> None:
                     title="[DEV SEED] Step 6 official product release RawItem",
                     snippet="Company blog says Example Lab released Model Z with a public model card.",
                     raw_text="Company blog says Example Lab released Model Z with a public model card and deployment notes.",
-                    published_at=datetime.utcnow(),
+                    published_at=utc_now(),
                     raw_hash="dev-seed-step6-official-release-raw-hash",
                     content_hash="dev-seed-step6-official-release-content-hash",
                     source_type=SourceType.company,
                     review_status=RawItemReviewStatus.reviewed,
-                    ingestion_metadata={"fixture": True, "phase": "step6", "note": "Reviewed extraction fixture, not real pipeline output."},
+                    ingestion_metadata={
+                        "fixture": True,
+                        "phase": "step6",
+                        "note": "Reviewed extraction fixture, not real pipeline output.",
+                    },
                 ),
                 RawItem(
                     source_id=hn_source.id,
@@ -534,12 +578,16 @@ def main() -> None:
                     title="[DEV SEED] Step 6 community signal RawItem",
                     snippet="Forum users report early rollout issues for Model Z.",
                     raw_text="Forum users report early rollout issues for Model Z and ask whether there is official confirmation.",
-                    published_at=datetime.utcnow(),
+                    published_at=utc_now(),
                     raw_hash="dev-seed-step6-community-signal-raw-hash",
                     content_hash="dev-seed-step6-community-signal-content-hash",
                     source_type=SourceType.forum,
                     review_status=RawItemReviewStatus.reviewed,
-                    ingestion_metadata={"fixture": True, "phase": "step6", "note": "Community signal extraction fixture; cannot confirm facts."},
+                    ingestion_metadata={
+                        "fixture": True,
+                        "phase": "step6",
+                        "note": "Community signal extraction fixture; cannot confirm facts.",
+                    },
                 ),
                 RawItem(
                     source_id=review_source.id,
@@ -548,12 +596,16 @@ def main() -> None:
                     title="[DEV SEED] Step 6 news secondary report RawItem",
                     snippet="News report says Example Lab may expand Model Z access next quarter.",
                     raw_text="News report says Example Lab may expand Model Z access next quarter, citing people familiar with the plans.",
-                    published_at=datetime.utcnow(),
+                    published_at=utc_now(),
                     raw_hash="dev-seed-step6-news-secondary-raw-hash",
                     content_hash="dev-seed-step6-news-secondary-content-hash",
                     source_type=SourceType.news,
                     review_status=RawItemReviewStatus.reviewed,
-                    ingestion_metadata={"fixture": True, "phase": "step6", "note": "Secondary-report extraction fixture; needs corroboration."},
+                    ingestion_metadata={
+                        "fixture": True,
+                        "phase": "step6",
+                        "note": "Secondary-report extraction fixture; needs corroboration.",
+                    },
                 ),
                 RawItem(
                     source_id=github_source.id,
@@ -562,12 +614,16 @@ def main() -> None:
                     title="[DEV SEED] Step 6 GitHub release RawItem",
                     snippet="GitHub release v1.2 was published for the Model Z SDK.",
                     raw_text="GitHub release v1.2 was published for the Model Z SDK with changelog entries and repository activity.",
-                    published_at=datetime.utcnow(),
+                    published_at=utc_now(),
                     raw_hash="dev-seed-step6-github-release-raw-hash",
                     content_hash="dev-seed-step6-github-release-content-hash",
                     source_type=SourceType.github,
                     review_status=RawItemReviewStatus.reviewed,
-                    ingestion_metadata={"fixture": True, "phase": "step6", "note": "GitHub activity fixture; not market adoption evidence."},
+                    ingestion_metadata={
+                        "fixture": True,
+                        "phase": "step6",
+                        "note": "GitHub activity fixture; not market adoption evidence.",
+                    },
                 ),
                 RawItem(
                     source_id=official_source.id,
@@ -576,12 +632,16 @@ def main() -> None:
                     title="[DEV SEED] Step 6 contradiction RawItem",
                     snippet="Official notice says no exemption was granted.",
                     raw_text="Official notice says no exemption was granted and that prior reports remain under review.",
-                    published_at=datetime.utcnow(),
+                    published_at=utc_now(),
                     raw_hash="dev-seed-step6-contradiction-raw-hash",
                     content_hash="dev-seed-step6-contradiction-content-hash",
                     source_type=SourceType.government,
                     review_status=RawItemReviewStatus.reviewed,
-                    ingestion_metadata={"fixture": True, "phase": "step6", "note": "Contradiction candidate extraction fixture, not adjudicated output."},
+                    ingestion_metadata={
+                        "fixture": True,
+                        "phase": "step6",
+                        "note": "Contradiction candidate extraction fixture, not adjudicated output.",
+                    },
                 ),
             ]
         )
@@ -708,8 +768,8 @@ def main() -> None:
             importance_score=55,
             confidence_score=35,
             signal_score=78,
-            first_seen_at=datetime.utcnow(),
-            last_updated_at=datetime.utcnow(),
+            first_seen_at=utc_now(),
+            last_updated_at=utc_now(),
         )
         same_root_event = Event(
             title="[DEV SEED] Multiple reports with one independent root",
@@ -719,8 +779,8 @@ def main() -> None:
             importance_score=45,
             confidence_score=42,
             signal_score=52,
-            first_seen_at=datetime.utcnow(),
-            last_updated_at=datetime.utcnow(),
+            first_seen_at=utc_now(),
+            last_updated_at=utc_now(),
         )
         gap_event = Event(
             title="[DEV SEED] Claim with explicit evidence gaps",
@@ -730,8 +790,8 @@ def main() -> None:
             importance_score=40,
             confidence_score=30,
             signal_score=35,
-            first_seen_at=datetime.utcnow(),
-            last_updated_at=datetime.utcnow(),
+            first_seen_at=utc_now(),
+            last_updated_at=utc_now(),
         )
         db.add_all([disputed_event, same_root_event, gap_event])
         db.flush()
@@ -814,7 +874,16 @@ def main() -> None:
             support_type=SupportType.secondary_report,
             source_reliability_score=70,
         )
-        db.add_all([disputed_evidence, contradiction_evidence, root_evidence, copied_evidence, republished_evidence, gap_evidence])
+        db.add_all(
+            [
+                disputed_evidence,
+                contradiction_evidence,
+                root_evidence,
+                copied_evidence,
+                republished_evidence,
+                gap_evidence,
+            ]
+        )
         db.flush()
 
         db.add_all(
@@ -822,7 +891,11 @@ def main() -> None:
                 EvidenceIndependenceGroup(
                     claim_id=same_root_claim.id,
                     root_source_id=root_news.id,
-                    evidence_ids=[str(root_evidence.id), str(copied_evidence.id), str(republished_evidence.id)],
+                    evidence_ids=[
+                        str(root_evidence.id),
+                        str(copied_evidence.id),
+                        str(republished_evidence.id),
+                    ],
                     independent_source_count=1,
                     derived_source_count=2,
                     notes="[DEV SEED] Multiple links derive from one root source.",
@@ -854,8 +927,8 @@ def main() -> None:
         scoring_run = ScoringRun(
             target_type="all",
             status=PipelineRunStatus.succeeded,
-            started_at=datetime.utcnow(),
-            finished_at=datetime.utcnow(),
+            started_at=utc_now(),
+            finished_at=utc_now(),
             claims_scored=6,
             events_updated=4,
             scoring_metadata={
@@ -873,8 +946,8 @@ def main() -> None:
                     scoring_run_id=scoring_run.id,
                     step_name="score_claim_fixtures",
                     status=PipelineStepStatus.succeeded,
-                    started_at=datetime.utcnow(),
-                    finished_at=datetime.utcnow(),
+                    started_at=utc_now(),
+                    finished_at=utc_now(),
                     items_processed=6,
                     step_metadata={"fixture": True},
                 ),
@@ -882,8 +955,8 @@ def main() -> None:
                     scoring_run_id=scoring_run.id,
                     step_name="aggregate_event_fixtures",
                     status=PipelineStepStatus.succeeded,
-                    started_at=datetime.utcnow(),
-                    finished_at=datetime.utcnow(),
+                    started_at=utc_now(),
+                    finished_at=utc_now(),
                     items_processed=4,
                     step_metadata={"fixture": True},
                 ),
@@ -912,8 +985,12 @@ def main() -> None:
                         "noveltyScore": 50,
                         "credibilityHint": 20,
                     },
-                    reasons_json=["[DEV SEED] Official primary evidence supports the claim."],
-                    limitations_json=["[DEV SEED] Fixture explanation; not live scoring output."],
+                    reasons_json=[
+                        "[DEV SEED] Official primary evidence supports the claim."
+                    ],
+                    limitations_json=[
+                        "[DEV SEED] Fixture explanation; not live scoring output."
+                    ],
                     evidence_gaps_json=[],
                 ),
                 ScoreExplanation(
@@ -937,7 +1014,9 @@ def main() -> None:
                         "noveltyScore": 50,
                         "credibilityHint": 25,
                     },
-                    reasons_json=["[DEV SEED] Community discussion contributes to signal only."],
+                    reasons_json=[
+                        "[DEV SEED] Community discussion contributes to signal only."
+                    ],
                     limitations_json=[
                         "[DEV SEED] Community-only evidence limits confidence.",
                         "[DEV SEED] Mentions do not count as supporting evidence.",
@@ -973,8 +1052,12 @@ def main() -> None:
                         "noveltyScore": 50,
                         "credibilityHint": 35,
                     },
-                    reasons_json=["[DEV SEED] Support and official contradiction are both present."],
-                    limitations_json=["[DEV SEED] Official contradiction prevents confirmed status."],
+                    reasons_json=[
+                        "[DEV SEED] Support and official contradiction are both present."
+                    ],
+                    limitations_json=[
+                        "[DEV SEED] Official contradiction prevents confirmed status."
+                    ],
                     evidence_gaps_json=[],
                 ),
                 ScoreExplanation(
@@ -999,7 +1082,9 @@ def main() -> None:
                         "credibilityHint": 30,
                     },
                     reasons_json=["[DEV SEED] Several reports support the claim."],
-                    limitations_json=["[DEV SEED] Multiple reports trace to one root source, so independence is limited."],
+                    limitations_json=[
+                        "[DEV SEED] Multiple reports trace to one root source, so independence is limited."
+                    ],
                     evidence_gaps_json=[],
                 ),
                 ScoreExplanation(
@@ -1043,9 +1128,18 @@ def main() -> None:
                     confidence_score=72,
                     signal_score=48,
                     status=EventStatus.developing.value,
-                    components_json={"claimConfidenceAverage": 72, "eventSignalScore": 48, "claimCount": 3, "disputedClaimCount": 0},
-                    reasons_json=["[DEV SEED] Event combines confirmed, reported, and community-signal claims."],
-                    limitations_json=["[DEV SEED] Fixture explanation; not live scoring output."],
+                    components_json={
+                        "claimConfidenceAverage": 72,
+                        "eventSignalScore": 48,
+                        "claimCount": 3,
+                        "disputedClaimCount": 0,
+                    },
+                    reasons_json=[
+                        "[DEV SEED] Event combines confirmed, reported, and community-signal claims."
+                    ],
+                    limitations_json=[
+                        "[DEV SEED] Fixture explanation; not live scoring output."
+                    ],
                     evidence_gaps_json=[],
                 ),
             ]

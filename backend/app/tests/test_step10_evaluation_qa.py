@@ -19,14 +19,14 @@ from app.models import (
     EvaluationSample,
     EvaluationSampleType,
     EvaluationTargetType,
+    Event,
+    EventStatus,
     Evidence,
     EvidenceGap,
     EvidenceGapSeverity,
     EvidenceGapStatus,
     EvidenceGapType,
     EvidenceLevel,
-    Event,
-    EventStatus,
     GraphRetrievalQueryType,
     IngestionMethod,
     QAFinding,
@@ -45,7 +45,6 @@ from app.models import (
 from app.services.evaluation.ask_answer_evaluator import evaluate_ask_answer
 from app.services.evaluation.citation_evaluator import evaluate_citations
 from app.services.evaluation.claim_support_evaluator import evaluate_claim_support
-from app.services.evaluation.evaluation_runner import evaluate_sample
 from app.services.evaluation.evaluation_sampler import EvaluationSampler
 from app.services.evaluation.graph_retrieval_evaluator import evaluate_graph_retrieval
 from app.services.evaluation.qa_audit_runner import run_qa_audit
@@ -84,7 +83,9 @@ def client(db_session):
 
 
 def add_source(db: Session, source_type: SourceType, *, name: str, can_confirm: bool, level: EvidenceLevel, tos=TosRiskLevel.low) -> Source:
-    source = Source(name=name, url=f"https://example.invalid/{uuid4()}", source_type=source_type, reliability_score=90 if can_confirm else 35)
+    source = Source(
+        name=name, url=f"https://example.invalid/{uuid4()}", source_type=source_type, reliability_score=90 if can_confirm else 35
+    )
     db.add(source)
     db.flush()
     db.add(
@@ -107,13 +108,22 @@ def add_source(db: Session, source_type: SourceType, *, name: str, can_confirm: 
 
 
 def add_raw(db: Session, source: Source, title: str) -> RawItem:
-    raw = RawItem(source_id=source.id, source_type=source.source_type, url=f"https://example.invalid/raw/{uuid4()}", title=title, snippet=title, raw_hash=str(uuid4()))
+    raw = RawItem(
+        source_id=source.id,
+        source_type=source.source_type,
+        url=f"https://example.invalid/raw/{uuid4()}",
+        title=title,
+        snippet=title,
+        raw_hash=str(uuid4()),
+    )
     db.add(raw)
     db.flush()
     return raw
 
 
-def add_claim(db: Session, event: Event, text: str, *, claim_type=ClaimType.reported_claim, status=ClaimStatus.supported, confidence=75) -> Claim:
+def add_claim(
+    db: Session, event: Event, text: str, *, claim_type=ClaimType.reported_claim, status=ClaimStatus.supported, confidence=75
+) -> Claim:
     claim = Claim(event_id=event.id, text=text, claim_type=claim_type, status=status, confidence_score=confidence, evidence_count=1)
     db.add(claim)
     db.flush()
@@ -122,7 +132,15 @@ def add_claim(db: Session, event: Event, text: str, *, claim_type=ClaimType.repo
 
 def add_evidence(db: Session, claim: Claim, source: Source, support_type: SupportType, text: str) -> Evidence:
     raw = add_raw(db, source, text[:80])
-    evidence = Evidence(claim_id=claim.id, source_id=source.id, raw_item_id=raw.id, url=raw.url, evidence_text=text, support_type=support_type, source_reliability_score=source.reliability_score)
+    evidence = Evidence(
+        claim_id=claim.id,
+        source_id=source.id,
+        raw_item_id=raw.id,
+        url=raw.url,
+        evidence_text=text,
+        support_type=support_type,
+        source_reliability_score=source.reliability_score,
+    )
     db.add(evidence)
     db.flush()
     return evidence
@@ -132,22 +150,53 @@ def seed_fixture(db: Session) -> dict:
     official = add_source(db, SourceType.official, name="Official Lab", can_confirm=True, level=EvidenceLevel.official_statement)
     forum = add_source(db, SourceType.forum, name="Forum", can_confirm=False, level=EvidenceLevel.community_signal)
     news = add_source(db, SourceType.news, name="News", can_confirm=False, level=EvidenceLevel.secondary_report)
-    prohibited = add_source(db, SourceType.social, name="Blocked Social", can_confirm=False, level=EvidenceLevel.social_signal, tos=TosRiskLevel.prohibited)
-    db.add(SourceRelationship(source_id=news.id, related_source_id=official.id, root_source_id=official.id, relationship_type=SourceRelationshipType.derived_from, confidence_score=90))
+    prohibited = add_source(
+        db, SourceType.social, name="Blocked Social", can_confirm=False, level=EvidenceLevel.social_signal, tos=TosRiskLevel.prohibited
+    )
+    db.add(
+        SourceRelationship(
+            source_id=news.id,
+            related_source_id=official.id,
+            root_source_id=official.id,
+            relationship_type=SourceRelationshipType.derived_from,
+            confidence_score=90,
+        )
+    )
 
-    event = Event(title="Official Lab releases Model E", status=EventStatus.developing, confidence_score=35, signal_score=88, first_seen_at=datetime(2026, 6, 1))
+    event = Event(
+        title="Official Lab releases Model E",
+        status=EventStatus.developing,
+        confidence_score=35,
+        signal_score=88,
+        first_seen_at=datetime(2026, 6, 1),
+    )
     db.add(event)
     db.flush()
 
-    supported = add_claim(db, event, "Official Lab released Model E.", claim_type=ClaimType.verified_fact, status=ClaimStatus.confirmed, confidence=90)
+    supported = add_claim(
+        db, event, "Official Lab released Model E.", claim_type=ClaimType.verified_fact, status=ClaimStatus.confirmed, confidence=90
+    )
     supported_ev = add_evidence(db, supported, official, SupportType.primary_evidence, "Official Lab says it released Model E.")
-    mention_only = add_claim(db, event, "Official Lab quietly shipped Model E.", claim_type=ClaimType.reported_claim, status=ClaimStatus.supported, confidence=70)
+    mention_only = add_claim(
+        db, event, "Official Lab quietly shipped Model E.", claim_type=ClaimType.reported_claim, status=ClaimStatus.supported, confidence=70
+    )
     mention_ev = add_evidence(db, mention_only, forum, SupportType.mentions, "Forum users mention Model E shipping rumors.")
-    community_high_confidence = add_claim(db, event, "Users say Model E is unstable.", claim_type=ClaimType.community_signal, status=ClaimStatus.confirmed, confidence=72)
+    community_high_confidence = add_claim(
+        db, event, "Users say Model E is unstable.", claim_type=ClaimType.community_signal, status=ClaimStatus.confirmed, confidence=72
+    )
     add_evidence(db, community_high_confidence, forum, SupportType.supports, "Forum users say Model E is unstable.")
-    secondary = add_claim(db, event, "News says Model E beta opened.", claim_type=ClaimType.reported_claim, status=ClaimStatus.supported, confidence=75)
+    secondary = add_claim(
+        db, event, "News says Model E beta opened.", claim_type=ClaimType.reported_claim, status=ClaimStatus.supported, confidence=75
+    )
     add_evidence(db, secondary, news, SupportType.secondary_report, "News reports Model E beta opened.")
-    blocked = add_claim(db, event, "Social says Model E shipped privately.", claim_type=ClaimType.reported_claim, status=ClaimStatus.supported, confidence=60)
+    blocked = add_claim(
+        db,
+        event,
+        "Social says Model E shipped privately.",
+        claim_type=ClaimType.reported_claim,
+        status=ClaimStatus.supported,
+        confidence=60,
+    )
     add_evidence(db, blocked, prohibited, SupportType.supports, "Blocked social post says Model E shipped privately.")
 
     db.add(
@@ -188,8 +237,24 @@ def seed_fixture(db: Session) -> dict:
     )
     db.add(ask_run)
     db.flush()
-    db.add(AskRunEvidence(ask_run_id=ask_run.id, evidence_id=supported_ev.id, claim_id=supported.id, source_id=official.id, usage_type="supporting", citation_valid=True))
-    bad_ask = AskRun(question="Did rumors confirm private shipping?", query_type="claim_support_check", status="succeeded", direct_answer_mode="supported", confidence_score=30, signal_score=90)
+    db.add(
+        AskRunEvidence(
+            ask_run_id=ask_run.id,
+            evidence_id=supported_ev.id,
+            claim_id=supported.id,
+            source_id=official.id,
+            usage_type="supporting",
+            citation_valid=True,
+        )
+    )
+    bad_ask = AskRun(
+        question="Did rumors confirm private shipping?",
+        query_type="claim_support_check",
+        status="succeeded",
+        direct_answer_mode="supported",
+        confidence_score=30,
+        signal_score=90,
+    )
     db.add(bad_ask)
     db.flush()
     db.commit()
@@ -209,7 +274,9 @@ def seed_fixture(db: Session) -> dict:
 
 
 def sample_for(db: Session, sample_type: EvaluationSampleType, target_type: EvaluationTargetType, target_id, **kwargs) -> EvaluationSample:
-    sample = EvaluationSample(sample_type=sample_type, target_type=target_type, target_id=target_id, sample_metadata={"whySelected": "test_fixture"}, **kwargs)
+    sample = EvaluationSample(
+        sample_type=sample_type, target_type=target_type, target_id=target_id, sample_metadata={"whySelected": "test_fixture"}, **kwargs
+    )
     db.add(sample)
     db.flush()
     return sample
@@ -223,7 +290,7 @@ def test_sampler_returns_empty_explanation_without_fake_records(db_session):
 
 
 def test_sampler_creates_samples_from_real_records(db_session):
-    ids = seed_fixture(db_session)
+    seed_fixture(db_session)
 
     samples, explanation = EvaluationSampler(db_session).generate(limit=10)
 
@@ -235,7 +302,9 @@ def test_sampler_creates_samples_from_real_records(db_session):
 
 def test_claim_support_evaluator_rejects_mentions_only_and_community_fact_confirmation(db_session):
     ids = seed_fixture(db_session)
-    sample = sample_for(db_session, EvaluationSampleType.evidence_linking, EvaluationTargetType.claim, ids["mentionOnly"], claim_id=ids["mentionOnly"])
+    sample = sample_for(
+        db_session, EvaluationSampleType.evidence_linking, EvaluationTargetType.claim, ids["mentionOnly"], claim_id=ids["mentionOnly"]
+    )
 
     results = evaluate_claim_support(db_session, sample)
 
@@ -246,9 +315,19 @@ def test_claim_support_evaluator_rejects_mentions_only_and_community_fact_confir
 def test_citation_evaluator_checks_retrieved_path_membership(db_session):
     ids = seed_fixture(db_session)
     bad_run = db_session.get(AskRun, ids["badAskRun"])
-    db_session.add(AskRunEvidence(ask_run_id=bad_run.id, evidence_id=ids["mentionEvidence"], claim_id=ids["mentionOnly"], usage_type="supporting", citation_valid=True))
+    db_session.add(
+        AskRunEvidence(
+            ask_run_id=bad_run.id,
+            evidence_id=ids["mentionEvidence"],
+            claim_id=ids["mentionOnly"],
+            usage_type="supporting",
+            citation_valid=True,
+        )
+    )
     db_session.flush()
-    sample = sample_for(db_session, EvaluationSampleType.citation_correctness, EvaluationTargetType.ask_run, bad_run.id, ask_run_id=bad_run.id)
+    sample = sample_for(
+        db_session, EvaluationSampleType.citation_correctness, EvaluationTargetType.ask_run, bad_run.id, ask_run_id=bad_run.id
+    )
 
     results = evaluate_citations(db_session, sample)
 
@@ -258,7 +337,9 @@ def test_citation_evaluator_checks_retrieved_path_membership(db_session):
 
 def test_ask_answer_evaluator_flags_supported_answer_without_evidence_usage(db_session):
     ids = seed_fixture(db_session)
-    sample = sample_for(db_session, EvaluationSampleType.ask_answer, EvaluationTargetType.ask_run, ids["badAskRun"], ask_run_id=ids["badAskRun"])
+    sample = sample_for(
+        db_session, EvaluationSampleType.ask_answer, EvaluationTargetType.ask_run, ids["badAskRun"], ask_run_id=ids["badAskRun"]
+    )
 
     results = evaluate_ask_answer(db_session, sample)
 
@@ -274,7 +355,9 @@ def test_graph_retrieval_evaluator_rejects_fake_trace_ids(db_session):
     trace_row = db_session.get(GraphRetrievalTrace, trace["traceId"])
     trace_row.retrieved_node_ids = [str(uuid4())]
     db_session.flush()
-    sample = sample_for(db_session, EvaluationSampleType.graph_retrieval, EvaluationTargetType.graph_trace, trace_row.id, graph_trace_id=trace_row.id)
+    sample = sample_for(
+        db_session, EvaluationSampleType.graph_retrieval, EvaluationTargetType.graph_trace, trace_row.id, graph_trace_id=trace_row.id
+    )
 
     results = evaluate_graph_retrieval(db_session, sample)
 
@@ -284,9 +367,15 @@ def test_graph_retrieval_evaluator_rejects_fake_trace_ids(db_session):
 
 def test_scoring_and_source_policy_evaluators_flag_required_violations(db_session):
     ids = seed_fixture(db_session)
-    scoring_sample = sample_for(db_session, EvaluationSampleType.confidence_scoring, EvaluationTargetType.claim, ids["community"], claim_id=ids["community"])
-    policy_sample = sample_for(db_session, EvaluationSampleType.source_policy, EvaluationTargetType.claim, ids["blocked"], claim_id=ids["blocked"])
-    independence_sample = sample_for(db_session, EvaluationSampleType.source_policy, EvaluationTargetType.claim, ids["secondary"], claim_id=ids["secondary"])
+    scoring_sample = sample_for(
+        db_session, EvaluationSampleType.confidence_scoring, EvaluationTargetType.claim, ids["community"], claim_id=ids["community"]
+    )
+    policy_sample = sample_for(
+        db_session, EvaluationSampleType.source_policy, EvaluationTargetType.claim, ids["blocked"], claim_id=ids["blocked"]
+    )
+    independence_sample = sample_for(
+        db_session, EvaluationSampleType.source_policy, EvaluationTargetType.claim, ids["secondary"], claim_id=ids["secondary"]
+    )
 
     scoring_results = evaluate_scoring_calibration(db_session, scoring_sample)
     policy_results = evaluate_source_policy(db_session, policy_sample)
@@ -313,12 +402,17 @@ def test_qa_audit_runner_stores_findings_for_production_markers(db_session, tmp_
 def test_admin_evaluation_apis(client, db_session):
     ids = seed_fixture(db_session)
 
-    generate_response = client.post("/api/admin/evaluation/samples/generate", json={"sampleTypes": ["ask_answer", "graph_retrieval"], "limit": 4})
+    generate_response = client.post(
+        "/api/admin/evaluation/samples/generate", json={"sampleTypes": ["ask_answer", "graph_retrieval"], "limit": 4}
+    )
     assert generate_response.status_code == 200
     assert generate_response.json()["items"]
 
     sample_id = generate_response.json()["items"][0]["id"]
-    review_response = client.post(f"/api/admin/evaluation/samples/{sample_id}/review", json={"metricName": "manual_review", "score": 1, "passed": True, "notes": "Reviewed fixture."})
+    review_response = client.post(
+        f"/api/admin/evaluation/samples/{sample_id}/review",
+        json={"metricName": "manual_review", "score": 1, "passed": True, "notes": "Reviewed fixture."},
+    )
     assert review_response.status_code == 200
 
     run_response = client.post("/api/admin/evaluation/runs", json={"runType": "smoke", "sampleLimit": 4})

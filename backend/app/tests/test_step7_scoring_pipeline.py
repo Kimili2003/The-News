@@ -211,7 +211,14 @@ def test_official_primary_evidence_produces_high_confirmed_confidence(db_session
 
 
 def test_community_high_signal_remains_low_confidence_and_unverified(db_session):
-    forum = add_source(db_session, source_type=SourceType.forum, name="Forum", reliability=35, can_signal=True, evidence_level=EvidenceLevel.community_signal)
+    forum = add_source(
+        db_session,
+        source_type=SourceType.forum,
+        name="Forum",
+        reliability=35,
+        can_signal=True,
+        evidence_level=EvidenceLevel.community_signal,
+    )
     event = add_event(db_session, "Community rollout discussion")
     claim = add_claim(db_session, event, text="Users say Model Z is rolling out.", claim_type=ClaimType.community_signal)
     add_evidence(db_session, claim, forum, SupportType.mentions, reliability=35)
@@ -245,7 +252,9 @@ def test_community_high_signal_remains_low_confidence_and_unverified(db_session)
 
 
 def test_mentions_context_secondary_and_blocking_gaps_cap_confidence(db_session):
-    news = add_source(db_session, source_type=SourceType.news, name="Tech News", reliability=70, evidence_level=EvidenceLevel.secondary_report)
+    news = add_source(
+        db_session, source_type=SourceType.news, name="Tech News", reliability=70, evidence_level=EvidenceLevel.secondary_report
+    )
     event = add_event(db_session)
     mention_claim = add_claim(db_session, event, text="Article mentions a possible launch.")
     add_evidence(db_session, mention_claim, news, SupportType.mentions)
@@ -277,9 +286,15 @@ def test_mentions_context_secondary_and_blocking_gaps_cap_confidence(db_session)
 
 
 def test_multiple_derived_reports_count_as_one_independent_source(db_session):
-    root = add_source(db_session, source_type=SourceType.news, name="Wire Root", reliability=75, evidence_level=EvidenceLevel.secondary_report)
-    report_a = add_source(db_session, source_type=SourceType.news, name="Report A", reliability=75, evidence_level=EvidenceLevel.secondary_report)
-    report_b = add_source(db_session, source_type=SourceType.news, name="Report B", reliability=75, evidence_level=EvidenceLevel.secondary_report)
+    root = add_source(
+        db_session, source_type=SourceType.news, name="Wire Root", reliability=75, evidence_level=EvidenceLevel.secondary_report
+    )
+    report_a = add_source(
+        db_session, source_type=SourceType.news, name="Report A", reliability=75, evidence_level=EvidenceLevel.secondary_report
+    )
+    report_b = add_source(
+        db_session, source_type=SourceType.news, name="Report B", reliability=75, evidence_level=EvidenceLevel.secondary_report
+    )
     db_session.add_all(
         [
             SourceRelationship(
@@ -330,7 +345,14 @@ def test_dispute_rules_prediction_and_opinion_not_confirmed(db_session):
         can_confirm=True,
         evidence_level=EvidenceLevel.official_statement,
     )
-    forum = add_source(db_session, source_type=SourceType.forum, name="Forum", reliability=35, can_signal=True, evidence_level=EvidenceLevel.community_signal)
+    forum = add_source(
+        db_session,
+        source_type=SourceType.forum,
+        name="Forum",
+        reliability=35,
+        can_signal=True,
+        evidence_level=EvidenceLevel.community_signal,
+    )
     event = add_event(db_session)
     disputed = add_claim(db_session, event, text="Forum says Model Z is cancelled.")
     add_evidence(db_session, disputed, forum, SupportType.supports, reliability=35)
@@ -362,7 +384,14 @@ def test_score_explanation_and_event_aggregation_keep_signal_separate(db_session
         can_confirm=True,
         evidence_level=EvidenceLevel.official_statement,
     )
-    forum = add_source(db_session, source_type=SourceType.forum, name="Forum", reliability=35, can_signal=True, evidence_level=EvidenceLevel.community_signal)
+    forum = add_source(
+        db_session,
+        source_type=SourceType.forum,
+        name="Forum",
+        reliability=35,
+        can_signal=True,
+        evidence_level=EvidenceLevel.community_signal,
+    )
     event = add_event(db_session, "Mixed event")
     confirmed = add_claim(db_session, event, text="Official AI Lab released Model Z.", claim_type=ClaimType.verified_fact)
     community = add_claim(db_session, event, text="Community says rollout is unstable.", claim_type=ClaimType.community_signal)
@@ -407,7 +436,14 @@ def test_score_explanation_and_event_aggregation_keep_signal_separate(db_session
 
 
 def test_scoring_apis_and_admin_visibility(client, db_session):
-    forum = add_source(db_session, source_type=SourceType.forum, name="Forum", reliability=35, can_signal=True, evidence_level=EvidenceLevel.community_signal)
+    forum = add_source(
+        db_session,
+        source_type=SourceType.forum,
+        name="Forum",
+        reliability=35,
+        can_signal=True,
+        evidence_level=EvidenceLevel.community_signal,
+    )
     official = add_source(
         db_session,
         source_type=SourceType.official,

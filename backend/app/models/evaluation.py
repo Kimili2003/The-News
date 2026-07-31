@@ -2,10 +2,11 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, JSON, Numeric, Text, func, text
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Index, Integer, Numeric, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
+from app.core.time import utc_now
 from app.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
 from app.models.enums import (
     EvaluationEvaluatorType,
@@ -58,7 +59,7 @@ class EvaluationSample(UUIDPrimaryKeyMixin, Base):
         server_default=EvaluationSampleStatus.pending.value,
     )
     assigned_to: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now(), nullable=False)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sample_metadata: Mapped[dict | None] = mapped_column("metadata", JSON)
 
@@ -111,7 +112,7 @@ class EvaluationRun(UUIDPrimaryKeyMixin, Base):
         default=PipelineRunStatus.running,
         server_default=PipelineRunStatus.running.value,
     )
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, server_default=func.now(), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now(), nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     samples_created: Mapped[int] = mapped_column(nullable=False, default=0, server_default=text("0"))
     samples_evaluated: Mapped[int] = mapped_column(nullable=False, default=0, server_default=text("0"))
@@ -149,7 +150,7 @@ class QAFinding(UUIDPrimaryKeyMixin, Base):
         default=QAFindingStatus.open,
         server_default=QAFindingStatus.open.value,
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now(), nullable=False)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolution_notes: Mapped[str | None] = mapped_column(Text)
 
@@ -167,7 +168,7 @@ class RealDataTrial(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         default=PipelineRunStatus.succeeded,
         server_default=PipelineRunStatus.succeeded.value,
     )
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, server_default=func.now(), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now(), nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     source_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     raw_items_inserted: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))

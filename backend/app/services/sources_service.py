@@ -3,8 +3,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.api.errors import api_error
-from app.api.serializers import source_item
 from app.api.schemas import SourceCreateRequest, SourcePatchRequest
+from app.api.serializers import source_item
 from app.models import Source
 from app.models.enums import SourceType
 
@@ -65,4 +65,3 @@ def update_source(db: Session, source_id: UUID, payload: SourcePatchRequest) -> 
     db.commit()
     db.refresh(source)
     return {"source": source_item(source)}
-

@@ -8,29 +8,31 @@ Endpoint::
 No API key required. Returns published models/datasets which are themselves
 primary engineering artefacts.
 """
+
 from __future__ import annotations
 
 import json
 from datetime import datetime
 from urllib.parse import quote_plus
 
-from app.services.ingestion.http import open_url
+from app.services.ingestion.http import ingestion_user_agent, open_url
 from app.services.ingestion.types import ConnectorResult, FetchedItem
 
 
 def fetch(url: str, *, limit: int = 10, opener=None) -> ConnectorResult:
     opener = opener or open_url
     query = url
-    api_url = (
-        f"https://huggingface.co/api/models?search={quote_plus(query)}"
-        f"&limit={min(limit, 20)}&full=true"
-    )
-    headers = {"Accept": "application/json", "User-Agent": "evidence-intel/0.1"}
+    api_url = f"https://huggingface.co/api/models?search={quote_plus(query)}&limit={min(limit, 20)}&full=true"
+    headers = {"Accept": "application/json", "User-Agent": ingestion_user_agent()}
     try:
         with opener(api_url, timeout=15, headers=headers) as response:
             models = json.loads(response.read())
     except Exception as exc:  # noqa: BLE001
-        return ConnectorResult(items=[], skipped=True, message=f"huggingface failed: {exc}")
+        return ConnectorResult(
+            items=[],
+            skipped=True,
+            message=f"huggingface failed: {type(exc).__name__}",
+        )
 
     items: list[FetchedItem] = []
     for m in (models or [])[:limit]:

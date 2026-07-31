@@ -1,3 +1,4 @@
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -12,20 +13,31 @@ from app.services.ingestion import (
     pipeline_logger,
     reddit_connector,
     rss_connector,
+    sanitizer,
 )
 from app.services.ingestion.source_policy_guard import evaluate_source_for_ingestion
 
 
 def _connector_for(source: Source):
     url = (source.url or "").lower()
+    host = (urlsplit(url).hostname or "").lower()
     method = source.registry.ingestion_method if source.registry else IngestionMethod.unknown
-    if "reddit.com" in url or source.source_type == SourceType.social:
+    # A broad SourceType or generic "api" flag is not enough to select a
+    # provider-specific connector. Misrouting an arbitrary academic API into
+    # arXiv (or any forum into Hacker News) can send the wrong URL/query to a
+    # third party and produce misleading provenance. Until Source has an
+    # explicit connector identifier, require a recognizable provider host.
+    if host == "reddit.com" or host.endswith(".reddit.com"):
         return reddit_connector.fetch, "reddit"
-    if source.source_type == SourceType.github:
+    if source.source_type == SourceType.github and host in {
+        "github.com",
+        "www.github.com",
+        "api.github.com",
+    }:
         return github_releases_connector.fetch, "github_releases"
-    if source.source_type == SourceType.academic and ("arxiv" in url or method == IngestionMethod.api):
+    if source.source_type == SourceType.academic and (host == "arxiv.org" or host.endswith(".arxiv.org")):
         return arxiv_connector.fetch, "arxiv"
-    if source.source_type == SourceType.forum and ("hacker" in url or "ycombinator" in url or method == IngestionMethod.api):
+    if source.source_type == SourceType.forum and (host == "hacker-news.firebaseio.com" or host == "news.ycombinator.com"):
         return hackernews_connector.fetch, "hackernews"
     if method == IngestionMethod.rss:
         return rss_connector.fetch, "rss"
@@ -130,8 +142,14 @@ def run_fetch_sources(
                 status=PipelineStepStatus.failed,
                 source_id=source.id,
                 error_count=1,
-                message=str(exc),
-                details={"connector": connector_name},
+                message=sanitizer.exception_category(
+                    exc,
+                    operation="connector_failed",
+                ),
+                details={
+                    "connector": connector_name,
+                    "sourceUrl": sanitizer.sanitize_url_for_diagnostics(source.url),
+                },
             )
             continue
 
@@ -143,7 +161,7 @@ def run_fetch_sources(
                 step_name="fetch",
                 status=PipelineStepStatus.skipped,
                 source_id=source.id,
-                message=result.message,
+                message=sanitizer.sanitize_diagnostic_message(result.message),
                 details={"connector": connector_name},
             )
             continue
@@ -170,10 +188,20 @@ def run_fetch_sources(
                         was_inserted = analysis["duplicateRawItem"] is None
                         duplicate_reason = None if was_inserted else "exact_duplicate"
                     else:
-                        _, was_inserted, duplicate_reason = normalizer.normalize_and_store(db, source=source, item=item, pipeline_run_id=run.id)
+                        _, was_inserted, duplicate_reason = normalizer.normalize_and_store(
+                            db, source=source, item=item, pipeline_run_id=run.id
+                        )
             except Exception as exc:  # noqa: BLE001 - malformed connector items must not crash the whole run.
                 malformed += 1
                 run.failed_count += 1
+                message = (
+                    sanitizer.sanitize_diagnostic_message(str(exc))
+                    if isinstance(exc, normalizer.NormalizationError)
+                    else sanitizer.exception_category(
+                        exc,
+                        operation="normalization_failed",
+                    )
+                )
                 pipeline_logger.log_step(
                     db,
                     run,
@@ -182,8 +210,12 @@ def run_fetch_sources(
                     source_id=source.id,
                     input_count=1,
                     error_count=1,
-                    message=str(exc),
-                    details={"connector": connector_name, "itemTitle": getattr(item, "title", None), "itemUrl": getattr(item, "url", None)},
+                    message=message,
+                    details={
+                        "connector": connector_name,
+                        "itemTitle": getattr(item, "title", None),
+                        "itemUrl": sanitizer.sanitize_url_for_diagnostics(getattr(item, "url", None)),
+                    },
                 )
                 continue
             if was_inserted:

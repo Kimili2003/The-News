@@ -168,7 +168,9 @@ def update_preferences(db: Session, watchlist_id: UUID, payload: WatchlistPrefer
         preference.preferred_source_types = [item.value for item in payload.preferredSourceTypes]
     if payload.mutedSourceTypes is not None:
         preference.muted_source_types = [item.value for item in payload.mutedSourceTypes]
-    log_personalization_action(db, watchlist_id=watchlist.id, action="watchlist_preferences_updated", summary="Updated watchlist preferences.")
+    log_personalization_action(
+        db, watchlist_id=watchlist.id, action="watchlist_preferences_updated", summary="Updated watchlist preferences."
+    )
     db.commit()
     db.refresh(preference)
     return {"preferences": preference_payload(preference), "warnings": preference_warnings(preference)}
@@ -227,7 +229,9 @@ def preference_warnings(preference: WatchlistPreference) -> list[str]:
     return warnings
 
 
-def _validate_target_refs(db: Session, target_type: WatchlistTargetType, entity_id: UUID | None, source_id: UUID | None) -> tuple[UUID | None, UUID | None]:
+def _validate_target_refs(
+    db: Session, target_type: WatchlistTargetType, entity_id: UUID | None, source_id: UUID | None
+) -> tuple[UUID | None, UUID | None]:
     if entity_id is not None and db.get(Entity, entity_id) is None:
         raise api_error(404, "ENTITY_NOT_FOUND", "Target entity was not found.", {"entityId": str(entity_id)})
     if source_id is not None and db.get(Source, source_id) is None:
@@ -235,5 +239,7 @@ def _validate_target_refs(db: Session, target_type: WatchlistTargetType, entity_
     if target_type == WatchlistTargetType.source and source_id is not None:
         return entity_id, source_id
     if target_type != WatchlistTargetType.source and source_id is not None:
-        raise api_error(400, "INVALID_WATCHLIST_TARGET", "Only source watchlist items may use targetSourceId.", {"targetType": target_type.value})
+        raise api_error(
+            400, "INVALID_WATCHLIST_TARGET", "Only source watchlist items may use targetSourceId.", {"targetType": target_type.value}
+        )
     return entity_id, source_id

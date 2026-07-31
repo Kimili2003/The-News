@@ -1,6 +1,5 @@
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -16,7 +15,6 @@ from app.api.schemas import (
     SourceUsageEvaluationRequest,
 )
 from app.api.serializers import (
-    claim_item,
     evidence_gap_item,
     evidence_independence_group_item,
     number,
@@ -24,19 +22,20 @@ from app.api.serializers import (
     source_relationship_item,
     source_reliability_ledger_item,
 )
+from app.core.time import utc_now
 from app.models import (
     Claim,
     ClaimStatus,
     ClaimType,
     ConflictClassification,
+    Event,
     Evidence,
     EvidenceGap,
     EvidenceGapSeverity,
-    EvidenceGapType,
     EvidenceGapStatus,
+    EvidenceGapType,
     EvidenceIndependenceGroup,
     EvidenceLevel,
-    Event,
     Source,
     SourceRegistry,
     SourceRelationship,
@@ -48,7 +47,14 @@ from app.models import (
 )
 
 COMMUNITY_SOURCE_TYPES = {SourceType.forum, SourceType.social}
-PRIMARY_CONFIRMING_SOURCE_TYPES = {SourceType.official, SourceType.government, SourceType.company, SourceType.academic, SourceType.github, SourceType.database}
+PRIMARY_CONFIRMING_SOURCE_TYPES = {
+    SourceType.official,
+    SourceType.government,
+    SourceType.company,
+    SourceType.academic,
+    SourceType.github,
+    SourceType.database,
+}
 CONFIRMING_EVIDENCE_LEVELS = {EvidenceLevel.primary, EvidenceLevel.official_statement, EvidenceLevel.primary_record}
 SIGNAL_EVIDENCE_LEVELS = {EvidenceLevel.community_signal, EvidenceLevel.social_signal}
 SUPPORTING_TYPES = {SupportType.supports, SupportType.primary_evidence, SupportType.secondary_report}
@@ -431,14 +437,21 @@ def can_source_generate_signal(source: Source) -> bool:
     registry = _effective_registry(source)
     if registry["tos_risk_level"] == TosRiskLevel.prohibited:
         return False
-    return bool(registry["can_generate_signals"] or registry["source_type"] in {SourceType.news, SourceType.forum, SourceType.social, SourceType.github})
+    return bool(
+        registry["can_generate_signals"]
+        or registry["source_type"] in {SourceType.news, SourceType.forum, SourceType.social, SourceType.github}
+    )
 
 
 def get_max_claim_status_allowed(source: Source, claim_context: dict | None = None) -> ClaimStatus:
     registry = _effective_registry(source)
     if can_source_confirm_claim(source, claim_context):
         return min_claim_status(registry["max_claim_status_allowed"], ClaimStatus.confirmed)
-    if registry["source_type"] == SourceType.news or registry["evidence_level"] in {EvidenceLevel.independent_report, EvidenceLevel.secondary_report, EvidenceLevel.expert_analysis}:
+    if registry["source_type"] == SourceType.news or registry["evidence_level"] in {
+        EvidenceLevel.independent_report,
+        EvidenceLevel.secondary_report,
+        EvidenceLevel.expert_analysis,
+    }:
         return min_claim_status(registry["max_claim_status_allowed"], ClaimStatus.supported)
     return min_claim_status(registry["max_claim_status_allowed"], ClaimStatus.unverified)
 
@@ -469,7 +482,9 @@ def requires_corroboration(source: Source, claim_context: dict | None = None, ev
     return not can_source_confirm_claim(source, claim_context)
 
 
-def validate_source_usage_for_claim(source: Source, claim: Claim | None, evidence: Evidence | None, claim_context: dict | None = None) -> dict:
+def validate_source_usage_for_claim(
+    source: Source, claim: Claim | None, evidence: Evidence | None, claim_context: dict | None = None
+) -> dict:
     violations: list[str] = []
     notes: list[str] = []
     can_confirm = can_source_confirm_claim(source, claim_context)
@@ -484,7 +499,12 @@ def validate_source_usage_for_claim(source: Source, claim: Claim | None, evidenc
         violations.append("Source cannot confirm this claim within its authority and domain scope.")
     if claim and claim.claim_type == ClaimType.community_signal and claim.status == ClaimStatus.confirmed:
         violations.append("Community signal claims cannot be configured or treated as confirmed facts.")
-    if evidence and evidence.support_type == SupportType.mentions and claim and claim.status in {ClaimStatus.confirmed, ClaimStatus.supported}:
+    if (
+        evidence
+        and evidence.support_type == SupportType.mentions
+        and claim
+        and claim.status in {ClaimStatus.confirmed, ClaimStatus.supported}
+    ):
         violations.append("Evidence classified as mentions cannot be treated as support.")
     if corroboration:
         notes.append("Corroboration is required before upgrading claim status.")
@@ -535,7 +555,13 @@ def create_source_relationship(db: Session, payload: SourceRelationshipCreateReq
         notes=payload.notes,
     )
     db.add(relationship)
+    db.flush()
+    affected_claim_ids = [
+        claim_id for (claim_id,) in (db.query(Evidence.claim_id).filter(Evidence.source_id == payload.sourceId).distinct().all())
+    ]
     db.commit()
+    for claim_id in affected_claim_ids:
+        recompute_claim_independence(db, claim_id)
     db.refresh(relationship)
     return {"relationship": source_relationship_item(relationship)}
 
@@ -554,7 +580,11 @@ def _root_for_source(db: Session, source_id: UUID) -> tuple[UUID, bool, str | No
     if relationship is None or relationship.relationship_type == SourceRelationshipType.independent:
         return source_id, True, None
     if relationship.relationship_type == SourceRelationshipType.unknown:
-        return relationship.root_source_id or source_id, False, "Unknown relationship is not counted as independent high-confidence support."
+        return (
+            relationship.root_source_id or source_id,
+            False,
+            "Unknown relationship is not counted as independent high-confidence support.",
+        )
     if relationship.relationship_type in DERIVED_RELATIONSHIP_TYPES:
         return relationship.root_source_id or relationship.related_source_id, False, f"Source is {relationship.relationship_type.value}."
     return source_id, False, "Source independence could not be established."
@@ -643,7 +673,7 @@ def update_evidence_gap(db: Session, gap_id: UUID, payload: EvidenceGapPatchRequ
     for field, value in update_data.items():
         setattr(gap, field_map.get(field, field), value)
     if payload.status == EvidenceGapStatus.resolved and gap.resolved_at is None:
-        gap.resolved_at = datetime.utcnow()
+        gap.resolved_at = utc_now()
     db.commit()
     db.refresh(gap)
     return {"gap": evidence_gap_item(gap)}

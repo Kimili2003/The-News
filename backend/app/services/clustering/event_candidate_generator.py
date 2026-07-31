@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.api.errors import api_error
+from app.core.time import utc_now
 from app.models import (
     Claim,
     ClusteringRun,
     ClusteringRunStep,
     DataOrigin,
-    Entity,
     Event,
     EventCandidate,
     EventCandidateItem,
@@ -21,7 +20,6 @@ from app.models import (
     EventItem,
     EventStatus,
     Evidence,
-    EvidenceLevel,
     PipelineRunStatus,
     PipelineStepStatus,
     RawItem,
@@ -33,7 +31,6 @@ from app.services.clustering.claim_clusterer import cluster_claim_similarity
 from app.services.clustering.entity_overlap_matcher import BROAD_ENTITY_TYPES
 from app.services.clustering.event_merge_guard import evaluate_candidate_merge_into_event, evaluate_candidate_subjects
 from app.services.clustering.raw_item_clusterer import (
-    COMMUNITY_SOURCE_TYPES,
     ClusterSubject,
     cluster_window,
     decimal_score,
@@ -55,7 +52,7 @@ def candidate_or_404(db: Session, candidate_id: UUID) -> EventCandidate:
 
 
 def create_clustering_run(db: Session, metadata: dict | None = None) -> ClusteringRun:
-    now = datetime.utcnow()
+    now = utc_now()
     run = ClusteringRun(status=PipelineRunStatus.running, started_at=now, clustering_metadata=metadata or {})
     db.add(run)
     db.flush()
@@ -72,7 +69,7 @@ def add_run_step(
     error_message: str | None = None,
     metadata: dict | None = None,
 ) -> ClusteringRunStep:
-    now = datetime.utcnow()
+    now = utc_now()
     step = ClusteringRunStep(
         clustering_run_id=run.id,
         step_name=step_name,
@@ -99,7 +96,7 @@ def finish_run(
     error_message: str | None = None,
 ) -> ClusteringRun:
     run.status = status
-    run.finished_at = datetime.utcnow()
+    run.finished_at = utc_now()
     run.raw_items_processed = raw_items_processed
     run.claims_processed = claims_processed
     run.candidates_created = candidates_created
@@ -144,13 +141,7 @@ def build_cluster_subjects(db: Session, *, limit: int = 200) -> list[ClusterSubj
     )
     subjects: list[ClusterSubject] = []
     for raw_item in raw_items:
-        claims = (
-            db.query(Claim)
-            .join(Evidence)
-            .filter(Evidence.raw_item_id == raw_item.id)
-            .distinct()
-            .all()
-        )
+        claims = db.query(Claim).join(Evidence).filter(Evidence.raw_item_id == raw_item.id).distinct().all()
         entity_ids = {link.entity_id for claim in claims for link in claim.claim_entities}
         broad_entity_ids = {
             link.entity_id
@@ -250,7 +241,12 @@ def merge_candidate_into_event(db: Session, candidate_id: UUID, event_id: UUID) 
         raise api_error(404, "EVENT_NOT_FOUND", "Target event was not found.", {"eventId": str(event_id)})
     guard = evaluate_candidate_merge_into_event(db, candidate, event)
     if not guard.allowed:
-        raise api_error(409, "UNSAFE_EVENT_MERGE", "Event merge guard blocked this candidate merge.", {"errors": guard.errors, "warnings": guard.warnings})
+        raise api_error(
+            409,
+            "UNSAFE_EVENT_MERGE",
+            "Event merge guard blocked this candidate merge.",
+            {"errors": guard.errors, "warnings": guard.warnings},
+        )
     _attach_candidate_to_event(db, candidate, event)
     candidate.review_status = EventCandidateReviewStatus.merged
     recompute_lifecycle(db, event)
@@ -276,7 +272,9 @@ def _attach_candidate_to_event(db: Session, candidate: EventCandidate, event: Ev
                 exists = db.get(EventEntity, {"event_id": event.id, "entity_id": link.entity_id})
                 if exists is None:
                     db.add(EventEntity(event_id=event.id, entity_id=link.entity_id, role=link.role))
-    dates = [item.raw_item.published_at or item.raw_item.fetched_at or item.raw_item.created_at for item in candidate.items if item.raw_item]
+    dates = [
+        item.raw_item.published_at or item.raw_item.fetched_at or item.raw_item.created_at for item in candidate.items if item.raw_item
+    ]
     if dates:
         event.first_seen_at = min(dates) if event.first_seen_at is None else min(event.first_seen_at, min(dates))
         event.last_updated_at = max(dates) if event.last_updated_at is None else max(event.last_updated_at, max(dates))
@@ -357,7 +355,10 @@ def _candidate_status(subjects: list[ClusterSubject], claims: list[Claim]) -> Ev
         return EventStatus.weak_signal
     if any(evidence.support_type == SupportType.contradicts for claim in claims for evidence in claim.evidence_items):
         return EventStatus.disputed
-    if any(subject.source_type in {SourceType.news, SourceType.official, SourceType.company, SourceType.government, SourceType.academic} for subject in subjects):
+    if any(
+        subject.source_type in {SourceType.news, SourceType.official, SourceType.company, SourceType.government, SourceType.academic}
+        for subject in subjects
+    ):
         return EventStatus.reported
     return EventStatus.developing
 

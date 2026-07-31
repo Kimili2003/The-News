@@ -3,7 +3,9 @@ from app.services.ask.ask_schemas import AskQueryType, DirectAnswerMode
 from app.services.ask.citation_validator import CitationValidation
 
 
-def detect_insufficiency(query_type: AskQueryType, context: dict, validations: list[CitationValidation]) -> tuple[DirectAnswerMode, list[str]]:
+def detect_insufficiency(
+    query_type: AskQueryType, context: dict, validations: list[CitationValidation]
+) -> tuple[DirectAnswerMode, list[str]]:
     reasons = list(context.get("limitations", []))
     valid_support = [item for item in validations if item.usage_type == "supporting" and item.valid]
     valid_contradictions = [item for item in validations if item.usage_type == "contradicting" and item.valid]
@@ -33,7 +35,11 @@ def detect_insufficiency(query_type: AskQueryType, context: dict, validations: l
     if not valid_support and has_community_only:
         reasons.append("Only community signal evidence was retrieved for a confirmation-style question.")
         return DirectAnswerMode.signal_only, _dedupe(reasons)
-    if not valid_support and query_type in {AskQueryType.claim_support_check, AskQueryType.event_summary_with_evidence, AskQueryType.confidence_explanation}:
+    if not valid_support and query_type in {
+        AskQueryType.claim_support_check,
+        AskQueryType.event_summary_with_evidence,
+        AskQueryType.confidence_explanation,
+    }:
         reasons.append("No valid supporting citation remains after validation.")
         return DirectAnswerMode.insufficient_evidence, _dedupe(reasons)
     if valid_support and valid_contradictions:
@@ -54,7 +60,9 @@ def _has_blocking_gap(context: dict) -> bool:
 
 
 def _community_only(context: dict) -> bool:
-    evidence = context["supportingEvidence"] + context["contradictingEvidence"] + context["mentionsOnlyEvidence"] + context["contextEvidence"]
+    evidence = (
+        context["supportingEvidence"] + context["contradictingEvidence"] + context["mentionsOnlyEvidence"] + context["contextEvidence"]
+    )
     if not evidence:
         return False
     return all(item["source"]["sourceType"] in {SourceType.forum, SourceType.social} for item in evidence) or all(

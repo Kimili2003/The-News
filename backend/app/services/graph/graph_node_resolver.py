@@ -41,7 +41,9 @@ def get_node(db: Session, node_type: GraphNodeType, ref_id: UUID) -> GraphNode |
     return db.query(GraphNode).filter(GraphNode.node_type == node_type, GraphNode.ref_id == ref_id).one_or_none()
 
 
-def get_or_create_node(db: Session, node_type: GraphNodeType, ref_id: UUID, label: str, properties: dict | None = None) -> tuple[GraphNode, bool]:
+def get_or_create_node(
+    db: Session, node_type: GraphNodeType, ref_id: UUID, label: str, properties: dict | None = None
+) -> tuple[GraphNode, bool]:
     node = get_node(db, node_type, ref_id)
     payload = clean_properties(properties or {})
     if node is not None:

@@ -1,6 +1,5 @@
 from app.models import QueryPlan, TopicRun
 
-
 EMBODIED_INTELLIGENCE_EXPANSIONS = [
     "具身智能",
     "embodied intelligence",
@@ -25,8 +24,19 @@ def build_query_plan(topic_run: TopicRun) -> QueryPlan:
     normalized = normalize_topic(topic_run.topic)
     language = detect_language(normalized)
     lower = normalized.lower()
-    if normalized == "具身智能" or "embodied" in lower or "robot" in lower:
-        expanded = EMBODIED_INTELLIGENCE_EXPANSIONS
+    embodied_markers = (
+        "embodied intelligence",
+        "embodied ai",
+        "embodied robot",
+        "vision-language-action",
+        "vla model",
+        "humanoid robot",
+        "robotics foundation model",
+        "具身智能",
+        "人形机器人",
+    )
+    if any(marker in lower for marker in embodied_markers):
+        expanded = list(dict.fromkeys([normalized, *EMBODIED_INTELLIGENCE_EXPANSIONS]))
         category = "robotics_ai"
         entity_hints = ["embodied intelligence", "robotics", "VLA models", "humanoid robots"]
     else:

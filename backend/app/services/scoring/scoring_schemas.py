@@ -3,7 +3,6 @@ from uuid import UUID
 
 from app.models.enums import ClaimStatus, EventStatus
 
-
 CONFIDENCE_COMPONENTS = (
     "primarySourceScore",
     "independentSourceScore",

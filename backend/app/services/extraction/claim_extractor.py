@@ -35,7 +35,9 @@ def _apply_source_policy(raw_item: RawItem, candidate: ClaimCandidate) -> ClaimC
     return candidate.model_copy(update={"claimType": claim_type, "status": status, "entityNames": entity_names, "entities": entity_names})
 
 
-def extract_claims(raw_item: RawItem, provider: LLMProvider, source_context: SourceContext, entities: EntityExtractionResult) -> ClaimExtractionResult:
+def extract_claims(
+    raw_item: RawItem, provider: LLMProvider, source_context: SourceContext, entities: EntityExtractionResult
+) -> ClaimExtractionResult:
     result = validate_claim_result(raw_item, provider.extract_claims(raw_item, source_context, entities))
     constrained = [_apply_source_policy(raw_item, claim) for claim in result.claims]
     return ClaimExtractionResult(claims=constrained)

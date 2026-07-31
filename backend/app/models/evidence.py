@@ -6,6 +6,7 @@ from sqlalchemy import DateTime, Enum, ForeignKey, Index, Numeric, Text, func, t
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
+from app.core.time import utc_now
 from app.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
 from app.models.enums import DataOrigin, SupportType
 
@@ -36,7 +37,7 @@ class Evidence(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         nullable=False,
     )
     source_reliability_score: Mapped[Decimal] = mapped_column(Numeric, nullable=False, default=50, server_default=text("50"))
-    extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, server_default=func.now(), nullable=False)
+    extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, server_default=func.now(), nullable=False)
     data_origin: Mapped[DataOrigin] = mapped_column(
         Enum(DataOrigin, name="data_origin", native_enum=False, create_constraint=True, validate_strings=True),
         nullable=False,

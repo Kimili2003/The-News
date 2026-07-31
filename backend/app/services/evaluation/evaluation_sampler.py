@@ -1,6 +1,17 @@
 from sqlalchemy.orm import Session
 
-from app.models import AskRun, Claim, DataOrigin, EvaluationSample, EvaluationSampleType, EvaluationTargetType, Evidence, EvidenceGap, GraphRetrievalTrace, SupportType
+from app.models import (
+    AskRun,
+    Claim,
+    DataOrigin,
+    EvaluationSample,
+    EvaluationSampleType,
+    EvaluationTargetType,
+    Evidence,
+    EvidenceGap,
+    GraphRetrievalTrace,
+    SupportType,
+)
 from app.services.data_origin_guard import NON_REAL_ORIGINS, production_data_guard_enabled
 
 
@@ -22,12 +33,22 @@ class EvaluationSampler:
 
         query = self._apply_origin_filter(self.db.query(Event), Event)
         rows = query.order_by(Event.updated_at.desc()).limit(limit).all()
-        return [self._sample(EvaluationSampleType.event_clustering, EvaluationTargetType.event, row.id, event_id=row.id, why="recent_event") for row in rows]
+        return [
+            self._sample(EvaluationSampleType.event_clustering, EvaluationTargetType.event, row.id, event_id=row.id, why="recent_event")
+            for row in rows
+        ]
 
     def sample_recent_claims(self, limit: int = 10) -> list[EvaluationSample]:
         rows = self._apply_origin_filter(self.db.query(Claim), Claim).order_by(Claim.updated_at.desc()).limit(limit).all()
         return [
-            self._sample(EvaluationSampleType.claim_extraction, EvaluationTargetType.claim, row.id, event_id=row.event_id, claim_id=row.id, why="recent_claim")
+            self._sample(
+                EvaluationSampleType.claim_extraction,
+                EvaluationTargetType.claim,
+                row.id,
+                event_id=row.event_id,
+                claim_id=row.id,
+                why="recent_claim",
+            )
             for row in rows
         ]
 
@@ -64,7 +85,13 @@ class EvaluationSampler:
     def sample_recent_graph_traces(self, limit: int = 10) -> list[EvaluationSample]:
         rows = self.db.query(GraphRetrievalTrace).order_by(GraphRetrievalTrace.created_at.desc()).limit(limit).all()
         return [
-            self._sample(EvaluationSampleType.graph_retrieval, EvaluationTargetType.graph_trace, row.id, graph_trace_id=row.id, why="recent_graph_trace")
+            self._sample(
+                EvaluationSampleType.graph_retrieval,
+                EvaluationTargetType.graph_trace,
+                row.id,
+                graph_trace_id=row.id,
+                why="recent_graph_trace",
+            )
             for row in rows
         ]
 
@@ -86,7 +113,14 @@ class EvaluationSampler:
     def sample_disputed_claims(self, limit: int = 10) -> list[EvaluationSample]:
         rows = self._apply_origin_filter(self.db.query(Claim), Claim).filter(Claim.contradiction_count > 0).limit(limit).all()
         return [
-            self._sample(EvaluationSampleType.contradiction_detection, EvaluationTargetType.claim, row.id, event_id=row.event_id, claim_id=row.id, why="disputed_or_contradicted_claim")
+            self._sample(
+                EvaluationSampleType.contradiction_detection,
+                EvaluationTargetType.claim,
+                row.id,
+                event_id=row.event_id,
+                claim_id=row.id,
+                why="disputed_or_contradicted_claim",
+            )
             for row in rows
         ]
 
@@ -113,19 +147,44 @@ class EvaluationSampler:
     def sample_community_signal_claims(self, limit: int = 10) -> list[EvaluationSample]:
         rows = self._apply_origin_filter(self.db.query(Claim), Claim).filter(Claim.claim_type == "community_signal").limit(limit).all()
         return [
-            self._sample(EvaluationSampleType.source_policy, EvaluationTargetType.claim, row.id, event_id=row.event_id, claim_id=row.id, why="community_signal_claim")
+            self._sample(
+                EvaluationSampleType.source_policy,
+                EvaluationTargetType.claim,
+                row.id,
+                event_id=row.event_id,
+                claim_id=row.id,
+                why="community_signal_claim",
+            )
             for row in rows
         ]
 
     def sample_mentions_evidence(self, limit: int = 10) -> list[EvaluationSample]:
-        rows = self._apply_origin_filter(self.db.query(Evidence), Evidence).filter(Evidence.support_type == SupportType.mentions).limit(limit).all()
+        rows = (
+            self._apply_origin_filter(self.db.query(Evidence), Evidence)
+            .filter(Evidence.support_type == SupportType.mentions)
+            .limit(limit)
+            .all()
+        )
         return [
-            self._sample(EvaluationSampleType.evidence_linking, EvaluationTargetType.evidence, row.id, claim_id=row.claim_id, evidence_id=row.id, source_id=row.source_id, why="mentions_evidence")
+            self._sample(
+                EvaluationSampleType.evidence_linking,
+                EvaluationTargetType.evidence,
+                row.id,
+                claim_id=row.claim_id,
+                evidence_id=row.id,
+                source_id=row.source_id,
+                why="mentions_evidence",
+            )
             for row in rows
         ]
 
     def sample_secondary_report_evidence(self, limit: int = 10) -> list[EvaluationSample]:
-        rows = self._apply_origin_filter(self.db.query(Evidence), Evidence).filter(Evidence.support_type == SupportType.secondary_report).limit(limit).all()
+        rows = (
+            self._apply_origin_filter(self.db.query(Evidence), Evidence)
+            .filter(Evidence.support_type == SupportType.secondary_report)
+            .limit(limit)
+            .all()
+        )
         return [
             self._sample(
                 EvaluationSampleType.evidence_linking,
@@ -171,10 +230,28 @@ class EvaluationSampler:
             if len(samples) >= limit:
                 break
         self.db.flush()
-        explanation = "No real records matched the requested sample types." if not samples else f"Created {min(len(samples), limit)} samples from real persisted records."
+        explanation = (
+            "No real records matched the requested sample types."
+            if not samples
+            else f"Created {min(len(samples), limit)} samples from real persisted records."
+        )
         return samples[:limit], explanation
 
-    def _sample(self, sample_type, target_type, target_id, *, why: str, source_id=None, event_id=None, claim_id=None, evidence_id=None, ask_run_id=None, graph_trace_id=None, metadata=None) -> EvaluationSample:
+    def _sample(
+        self,
+        sample_type,
+        target_type,
+        target_id,
+        *,
+        why: str,
+        source_id=None,
+        event_id=None,
+        claim_id=None,
+        evidence_id=None,
+        ask_run_id=None,
+        graph_trace_id=None,
+        metadata=None,
+    ) -> EvaluationSample:
         sample = EvaluationSample(
             sample_type=sample_type,
             target_type=target_type,

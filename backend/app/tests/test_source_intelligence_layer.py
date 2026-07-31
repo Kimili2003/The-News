@@ -14,10 +14,10 @@ from app.models import (
     Claim,
     ClaimStatus,
     ClaimType,
-    Evidence,
-    EvidenceLevel,
     Event,
     EventStatus,
+    Evidence,
+    EvidenceLevel,
     Source,
     SourceRegistry,
     SourceRelationship,
@@ -115,14 +115,73 @@ def seed_source_intelligence_fixture(db: Session) -> dict[str, str]:
     independent_news = add_source(db, "Independent Report", SourceType.news, expertise=["AI"], reliability=72)
     unknown_news = add_source(db, "Unknown Report", SourceType.news, expertise=["AI"], reliability=50)
 
-    add_registry(db, official, evidence_level=EvidenceLevel.official_statement, can_confirm=True, can_signal=False, max_status=ClaimStatus.confirmed, scope="government_policy_domain")
-    add_registry(db, company, evidence_level=EvidenceLevel.official_statement, can_confirm=True, can_signal=False, max_status=ClaimStatus.confirmed, scope="own_organization_only")
-    add_registry(db, academic, evidence_level=EvidenceLevel.expert_analysis, can_confirm=True, can_signal=False, max_status=ClaimStatus.confirmed, scope="academic_claims_only")
-    add_registry(db, github, evidence_level=EvidenceLevel.primary_record, can_confirm=True, can_signal=True, max_status=ClaimStatus.confirmed, scope="repository_activity_only")
-    add_registry(db, forum, evidence_level=EvidenceLevel.community_signal, can_confirm=False, can_signal=True, max_status=ClaimStatus.unverified, scope="signal_only", requires_corroboration=True)
-    add_registry(db, social, evidence_level=EvidenceLevel.social_signal, can_confirm=False, can_signal=True, max_status=ClaimStatus.unverified, scope="signal_only", requires_corroboration=True)
+    add_registry(
+        db,
+        official,
+        evidence_level=EvidenceLevel.official_statement,
+        can_confirm=True,
+        can_signal=False,
+        max_status=ClaimStatus.confirmed,
+        scope="government_policy_domain",
+    )
+    add_registry(
+        db,
+        company,
+        evidence_level=EvidenceLevel.official_statement,
+        can_confirm=True,
+        can_signal=False,
+        max_status=ClaimStatus.confirmed,
+        scope="own_organization_only",
+    )
+    add_registry(
+        db,
+        academic,
+        evidence_level=EvidenceLevel.expert_analysis,
+        can_confirm=True,
+        can_signal=False,
+        max_status=ClaimStatus.confirmed,
+        scope="academic_claims_only",
+    )
+    add_registry(
+        db,
+        github,
+        evidence_level=EvidenceLevel.primary_record,
+        can_confirm=True,
+        can_signal=True,
+        max_status=ClaimStatus.confirmed,
+        scope="repository_activity_only",
+    )
+    add_registry(
+        db,
+        forum,
+        evidence_level=EvidenceLevel.community_signal,
+        can_confirm=False,
+        can_signal=True,
+        max_status=ClaimStatus.unverified,
+        scope="signal_only",
+        requires_corroboration=True,
+    )
+    add_registry(
+        db,
+        social,
+        evidence_level=EvidenceLevel.social_signal,
+        can_confirm=False,
+        can_signal=True,
+        max_status=ClaimStatus.unverified,
+        scope="signal_only",
+        requires_corroboration=True,
+    )
     for source in [news_root, copied_news, independent_news, unknown_news]:
-        add_registry(db, source, evidence_level=EvidenceLevel.secondary_report, can_confirm=False, can_signal=True, max_status=ClaimStatus.supported, scope="reported_claims_only", requires_corroboration=True)
+        add_registry(
+            db,
+            source,
+            evidence_level=EvidenceLevel.secondary_report,
+            can_confirm=False,
+            can_signal=True,
+            max_status=ClaimStatus.supported,
+            scope="reported_claims_only",
+            requires_corroboration=True,
+        )
 
     event = Event(
         title="Source intelligence fixture",
@@ -309,6 +368,29 @@ def test_source_independence_groups_derived_reports_as_one_root(db_session):
     assert result["independentSourceCount"] == 1
     assert result["derivedSourceCount"] == 1
     assert len(result["groups"]) == 1
+
+
+def test_new_relationship_recomputes_affected_independence_groups(db_session):
+    from app.api.schemas import SourceRelationshipCreateRequest
+
+    db, ids = db_session
+    claim_id = UUID(ids["supported_claim"])
+    service.recompute_claim_independence(db, claim_id)
+
+    service.create_source_relationship(
+        db,
+        SourceRelationshipCreateRequest(
+            sourceId=UUID(ids["news_root"]),
+            relatedSourceId=UUID(ids["independent_news"]),
+            rootSourceId=UUID(ids["independent_news"]),
+            relationshipType=SourceRelationshipType.derived_from,
+            confidenceScore=95,
+        ),
+    )
+
+    refreshed = service.get_claim_independence(db, claim_id)
+    assert refreshed["independentSourceCount"] == 0
+    assert refreshed["derivedSourceCount"] == 2
 
 
 def test_independent_and_unknown_relationships_do_not_overcount(db_session):

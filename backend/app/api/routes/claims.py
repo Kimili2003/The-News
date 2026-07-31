@@ -50,7 +50,9 @@ def get_claim_score(claim_id: UUID, db: Session = Depends(get_db)) -> dict:
     claims_service.claim_or_404(db, claim_id)
     explanation = latest_explanation(db, target_type="claim", target_id=claim_id)
     if explanation is None:
-        raise api_error(404, "SCORE_NOT_FOUND", "No stored score exists for this claim. Recompute scoring first.", {"claimId": str(claim_id)})
+        raise api_error(
+            404, "SCORE_NOT_FOUND", "No stored score exists for this claim. Recompute scoring first.", {"claimId": str(claim_id)}
+        )
     return {"score": score_payload(explanation)}
 
 
@@ -59,5 +61,7 @@ def get_claim_score_explanation(claim_id: UUID, db: Session = Depends(get_db)) -
     claims_service.claim_or_404(db, claim_id)
     explanation = latest_explanation(db, target_type="claim", target_id=claim_id)
     if explanation is None:
-        raise api_error(404, "SCORE_EXPLANATION_NOT_FOUND", "No stored score explanation exists for this claim.", {"claimId": str(claim_id)})
+        raise api_error(
+            404, "SCORE_EXPLANATION_NOT_FOUND", "No stored score explanation exists for this claim.", {"claimId": str(claim_id)}
+        )
     return {"scoreExplanation": score_payload(explanation)}

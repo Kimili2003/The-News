@@ -30,7 +30,6 @@ def validate_citations(db: Session, context: dict) -> list[CitationValidation]:
 
 
 def _validate_one(db: Session, evidence: Evidence, usage_type: str, path: dict) -> tuple[bool, list[str]]:
-    _ = db
     notes = []
     if not _path_contains(path, GraphNodeType.evidence, evidence.id):
         notes.append("Evidence is not in the retrieved graph path.")
@@ -43,7 +42,7 @@ def _validate_one(db: Session, evidence: Evidence, usage_type: str, path: dict) 
     if usage_type == "contradicting" and evidence.support_type != SupportType.contradicts:
         notes.append("Evidence support type is not a contradiction.")
     if usage_type == "supporting":
-        allowed, policy_note = source_policy_allows_support(evidence)
+        allowed, policy_note = source_policy_allows_support(db, evidence)
         if not allowed:
             notes.append(policy_note or "Source policy disallows support.")
         elif policy_note:
@@ -60,6 +59,7 @@ def _validate_one(db: Session, evidence: Evidence, usage_type: str, path: dict) 
         "not a contradiction",
         "disallows",
         "does not allow",
+        "fewer than two independent",
         "does not ground",
     ]
     return not any(any(fragment in note for fragment in hard_failures) for note in notes), notes

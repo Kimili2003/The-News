@@ -1,17 +1,21 @@
-from uuid import UUID
-
 from sqlalchemy.orm import Session
 
 from app.api.serializers import entity_ref
-from app.models import Claim, Event, EventEntity, EventItem, Evidence
-from app.services.data_origin_guard import claim_lineage_allowed, event_lineage_allowed, evidence_lineage_allowed, raw_item_lineage_allowed
+from app.models import Event
 from app.services.clustering.raw_item_clusterer import token_similarity
+from app.services.data_origin_guard import claim_lineage_allowed, event_lineage_allowed, evidence_lineage_allowed, raw_item_lineage_allowed
 
 
 def related_events(db: Session, event: Event, limit: int = 20) -> list[dict]:
     entity_ids = {link.entity_id for link in event.event_entities}
     source_ids = {item.raw_item.source_id for item in event.event_items if item.raw_item and raw_item_lineage_allowed(item.raw_item)}
-    source_ids.update(evidence.source_id for claim in event.claims if claim_lineage_allowed(claim) for evidence in claim.evidence_items if evidence_lineage_allowed(evidence))
+    source_ids.update(
+        evidence.source_id
+        for claim in event.claims
+        if claim_lineage_allowed(claim)
+        for evidence in claim.evidence_items
+        if evidence_lineage_allowed(evidence)
+    )
     claim_text = " ".join(claim.text for claim in event.claims if claim_lineage_allowed(claim))
 
     candidates = [candidate for candidate in db.query(Event).filter(Event.id != event.id).all() if event_lineage_allowed(candidate)]
@@ -23,8 +27,16 @@ def related_events(db: Session, event: Event, limit: int = 20) -> list[dict]:
         if shared_entity_ids:
             score += min(35, len(shared_entity_ids) * 15)
 
-        candidate_sources = {item.raw_item.source_id for item in candidate.event_items if item.raw_item and raw_item_lineage_allowed(item.raw_item)}
-        candidate_sources.update(evidence.source_id for claim in candidate.claims if claim_lineage_allowed(claim) for evidence in claim.evidence_items if evidence_lineage_allowed(evidence))
+        candidate_sources = {
+            item.raw_item.source_id for item in candidate.event_items if item.raw_item and raw_item_lineage_allowed(item.raw_item)
+        }
+        candidate_sources.update(
+            evidence.source_id
+            for claim in candidate.claims
+            if claim_lineage_allowed(claim)
+            for evidence in claim.evidence_items
+            if evidence_lineage_allowed(evidence)
+        )
         if source_ids & candidate_sources:
             score += 20
 

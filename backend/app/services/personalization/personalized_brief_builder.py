@@ -3,7 +3,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.api.serializers import claim_item, event_list_item, number, source_brief
+from app.api.serializers import claim_item, event_list_item, source_brief
 from app.models import Claim, Entity, Event, Source, WatchlistMatch, WatchlistPreference
 from app.models.enums import ClaimStatus, ClaimType, EventStatus, WatchlistMatchedObjectType
 from app.services import events_service
@@ -13,8 +13,19 @@ from app.services.personalization.personalization_schemas import PersonalizedBri
 from app.services.personalization.personalized_ranking import rank_claim, rank_event
 from app.services.personalization.watchlist_dispute_tracker import disputed_claims_for_watchlist
 from app.services.personalization.watchlist_gap_tracker import evidence_gaps_for_watchlist
-from app.services.personalization.watchlist_matcher import claim_ids_for_watchlist, event_ids_for_watchlist, list_matches, reasons_for_object, source_ids_for_watchlist
-from app.services.personalization.watchlist_service import preference_for_watchlist, preference_payload, preference_warnings, watchlist_or_404
+from app.services.personalization.watchlist_matcher import (
+    claim_ids_for_watchlist,
+    event_ids_for_watchlist,
+    list_matches,
+    reasons_for_object,
+    source_ids_for_watchlist,
+)
+from app.services.personalization.watchlist_service import (
+    preference_for_watchlist,
+    preference_payload,
+    preference_warnings,
+    watchlist_or_404,
+)
 
 CONFIRMED_CLAIM_STATUSES = {ClaimStatus.confirmed, ClaimStatus.supported}
 DISPUTED_CLAIM_STATUSES = {ClaimStatus.disputed, ClaimStatus.contradicted, ClaimStatus.false}
@@ -37,18 +48,34 @@ def build_personalized_brief(db: Session, filters: PersonalizedBriefFilters) -> 
     claims = _filtered_claims(db, claim_ids, effective)
 
     confirmed_events = [_event_payload(db, event, watchlist.id if watchlist else None) for event in events if _is_confirmed_event(event)]
-    confirmed_events.sort(key=lambda item: rank_event(db.get(Event, item["id"]), matches_by_event.get(item["id"], []), section="confirmed"), reverse=True)
+    confirmed_events.sort(
+        key=lambda item: rank_event(db.get(Event, item["id"]), matches_by_event.get(item["id"], []), section="confirmed"), reverse=True
+    )
 
     rising_signals = [_rising_payload(db, event, watchlist.id if watchlist else None) for event in events if _is_rising_signal(event)]
-    rising_signals.sort(key=lambda item: rank_event(db.get(Event, item["id"]), matches_by_event.get(item["id"], []), section="rising"), reverse=True)
+    rising_signals.sort(
+        key=lambda item: rank_event(db.get(Event, item["id"]), matches_by_event.get(item["id"], []), section="rising"), reverse=True
+    )
 
     disputed_claims = []
     if effective["includeDisputed"]:
-        disputed_claims = disputed_claims_for_watchlist(db, watchlist.id) if watchlist else [_claim_payload(db, claim, None, disputed=True) for claim in claims if claim.status in DISPUTED_CLAIM_STATUSES]
-        disputed_claims.sort(key=lambda item: rank_claim(db.get(Claim, item["id"]), matches_by_claim.get(item["id"], []), section="disputed"), reverse=True)
+        disputed_claims = (
+            disputed_claims_for_watchlist(db, watchlist.id)
+            if watchlist
+            else [_claim_payload(db, claim, None, disputed=True) for claim in claims if claim.status in DISPUTED_CLAIM_STATUSES]
+        )
+        disputed_claims.sort(
+            key=lambda item: rank_claim(db.get(Claim, item["id"]), matches_by_claim.get(item["id"], []), section="disputed"), reverse=True
+        )
 
-    developing_events = [_event_payload(db, event, watchlist.id if watchlist else None) for event in events if event.status in {EventStatus.developing, EventStatus.reported}]
-    developing_events.sort(key=lambda item: rank_event(db.get(Event, item["id"]), matches_by_event.get(item["id"], []), section="developing"), reverse=True)
+    developing_events = [
+        _event_payload(db, event, watchlist.id if watchlist else None)
+        for event in events
+        if event.status in {EventStatus.developing, EventStatus.reported}
+    ]
+    developing_events.sort(
+        key=lambda item: rank_event(db.get(Event, item["id"]), matches_by_event.get(item["id"], []), section="developing"), reverse=True
+    )
 
     gaps = evidence_gaps_for_watchlist(db, watchlist.id) if watchlist and effective["includeEvidenceGaps"] else []
     entity_updates = _entity_updates(db, watchlist.id, events) if watchlist else []
@@ -57,7 +84,13 @@ def build_personalized_brief(db: Session, filters: PersonalizedBriefFilters) -> 
     limitations = _limitations(preference, effective, bool(watchlist), disputed_claims, gaps)
     ask_suggestions = _ask_suggestions(claims, gaps, disputed_claims, watchlist.id if watchlist else None)
     if watchlist:
-        log_personalization_action(db, watchlist_id=watchlist.id, action="personalized_brief_generated", summary="Generated personalized evidence-backed brief.", metadata={"filters": effective})
+        log_personalization_action(
+            db,
+            watchlist_id=watchlist.id,
+            action="personalized_brief_generated",
+            summary="Generated personalized evidence-backed brief.",
+            metadata={"filters": effective},
+        )
         db.commit()
 
     return {
@@ -82,11 +115,21 @@ def _effective_filters(filters: PersonalizedBriefFilters, preference: WatchlistP
     return {
         "dateFrom": filters.dateFrom,
         "dateTo": filters.dateTo,
-        "minConfidence": filters.minConfidence if filters.minConfidence is not None else (float(preference.min_confidence) if preference and preference.min_confidence is not None else None),
-        "minSignal": filters.minSignal if filters.minSignal is not None else (float(preference.min_signal) if preference and preference.min_signal is not None else None),
-        "includeCommunitySignals": filters.includeCommunitySignals if filters.includeCommunitySignals is not None else (preference.include_community_signals if preference else True),
-        "includeDisputed": filters.includeDisputed if filters.includeDisputed is not None else (preference.include_disputed_claims if preference else True),
-        "includeEvidenceGaps": filters.includeEvidenceGaps if filters.includeEvidenceGaps is not None else (preference.include_evidence_gaps if preference else True),
+        "minConfidence": filters.minConfidence
+        if filters.minConfidence is not None
+        else (float(preference.min_confidence) if preference and preference.min_confidence is not None else None),
+        "minSignal": filters.minSignal
+        if filters.minSignal is not None
+        else (float(preference.min_signal) if preference and preference.min_signal is not None else None),
+        "includeCommunitySignals": filters.includeCommunitySignals
+        if filters.includeCommunitySignals is not None
+        else (preference.include_community_signals if preference else True),
+        "includeDisputed": filters.includeDisputed
+        if filters.includeDisputed is not None
+        else (preference.include_disputed_claims if preference else True),
+        "includeEvidenceGaps": filters.includeEvidenceGaps
+        if filters.includeEvidenceGaps is not None
+        else (preference.include_evidence_gaps if preference else True),
         "sourceTypes": [item.value for item in filters.sourceTypes],
         "categories": filters.categories,
         "preferenceWarnings": preference_warnings(preference) if preference else ["Personalization changes ranking, not evidence status."],
@@ -161,12 +204,22 @@ def _entity_updates(db: Session, watchlist_id: UUID, events: list[Event]) -> lis
     event_ids = {event.id for event in events}
     updates = []
     seen = set()
-    for match in db.query(WatchlistMatch).filter(WatchlistMatch.watchlist_id == watchlist_id, WatchlistMatch.matched_object_type == WatchlistMatchedObjectType.entity).all():
+    for match in (
+        db.query(WatchlistMatch)
+        .filter(WatchlistMatch.watchlist_id == watchlist_id, WatchlistMatch.matched_object_type == WatchlistMatchedObjectType.entity)
+        .all()
+    ):
         entity = db.get(Entity, match.matched_object_id)
         if not entity or entity.id in seen:
             continue
         involved = [link.event_id for link in entity.event_entities if link.event_id in event_ids]
-        updates.append({"entity": {"id": entity.id, "name": entity.name, "entityType": entity.entity_type}, "eventIds": involved, "matchReasons": match.match_reasons})
+        updates.append(
+            {
+                "entity": {"id": entity.id, "name": entity.name, "entityType": entity.entity_type},
+                "eventIds": involved,
+                "matchReasons": match.match_reasons,
+            }
+        )
         seen.add(entity.id)
     return updates
 
@@ -193,7 +246,11 @@ def _source_limitations(source: Source) -> list[str]:
 
 def _matches_by_object(db: Session, watchlist_id: UUID, object_type: WatchlistMatchedObjectType) -> dict[UUID, list[WatchlistMatch]]:
     output: dict[UUID, list[WatchlistMatch]] = {}
-    for match in db.query(WatchlistMatch).filter(WatchlistMatch.watchlist_id == watchlist_id, WatchlistMatch.matched_object_type == object_type).all():
+    for match in (
+        db.query(WatchlistMatch)
+        .filter(WatchlistMatch.watchlist_id == watchlist_id, WatchlistMatch.matched_object_type == object_type)
+        .all()
+    ):
         output.setdefault(match.matched_object_id, []).append(match)
     return output
 
@@ -201,15 +258,31 @@ def _matches_by_object(db: Session, watchlist_id: UUID, object_type: WatchlistMa
 def _ask_suggestions(claims: list[Claim], gaps: list[dict], disputed_claims: list[dict], watchlist_id: UUID | None) -> list[dict]:
     suggestions = []
     for gap in gaps[:3]:
-        suggestions.append({"question": f"What evidence is missing for this claim: {gap['description']}?", "claimId": gap["claimId"], "watchlistId": watchlist_id})
+        suggestions.append(
+            {
+                "question": f"What evidence is missing for this claim: {gap['description']}?",
+                "claimId": gap["claimId"],
+                "watchlistId": watchlist_id,
+            }
+        )
     for claim in claims[:3]:
-        suggestions.append({"question": f"What evidence supports or limits this claim: {claim.text}", "claimId": claim.id, "watchlistId": watchlist_id})
+        suggestions.append(
+            {"question": f"What evidence supports or limits this claim: {claim.text}", "claimId": claim.id, "watchlistId": watchlist_id}
+        )
     for claim in disputed_claims[:2]:
-        suggestions.append({"question": f"What contradictions are documented for this claim: {claim['text']}", "claimId": claim["id"], "watchlistId": watchlist_id})
+        suggestions.append(
+            {
+                "question": f"What contradictions are documented for this claim: {claim['text']}",
+                "claimId": claim["id"],
+                "watchlistId": watchlist_id,
+            }
+        )
     return suggestions
 
 
-def _limitations(preference: WatchlistPreference | None, filters: dict, has_watchlist: bool, disputed_claims: list[dict], gaps: list[dict]) -> list[str]:
+def _limitations(
+    preference: WatchlistPreference | None, filters: dict, has_watchlist: bool, disputed_claims: list[dict], gaps: list[dict]
+) -> list[str]:
     limitations = list(filters["preferenceWarnings"])
     if not has_watchlist:
         limitations.append("No watchlist filter was applied; brief uses all stored records.")

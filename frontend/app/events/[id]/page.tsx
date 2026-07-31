@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -78,7 +79,11 @@ export default function EventDetailPage() {
           <section className="section-band">
             <h2>Executive Summary</h2>
             <p>{event.data.summary ?? "No summary has been written for this event."}</p>
-            <p className="ask-placeholder">Ask AI is not implemented yet. It will be enabled after claim/evidence retrieval is complete.</p>
+            <p className="muted">
+              Grounded GraphRAG questions are available from completed runs in{" "}
+              <Link className="link-primary" href="/topic-runs">History</Link>,
+              where answers remain scoped to stored evidence.
+            </p>
           </section>
 
           <EventSourceSummary sourceSummary={event.data.sourceSummary} />
@@ -125,6 +130,7 @@ function loadResource<T>(setter: (value: Resource<T>) => void, loader: () => Pro
 
 function formatDate(value?: string | null) {
   if (!value) return "unknown";
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "unknown";
+  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(date);
 }
-

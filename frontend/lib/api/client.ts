@@ -12,7 +12,23 @@ export class ApiError extends Error {
   }
 }
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+// Accept either "https://api.example.com" or "https://api.example.com/api".
+// API methods already include the `/api` prefix, so keep one canonical origin.
+export function normalizeApiBaseUrl(value: string) {
+  const normalized = value.trim().replace(/\/+$/, "").replace(/\/api$/, "");
+  if (!normalized) return "";
+
+  try {
+    const url = new URL(normalized);
+    if (!["http:", "https:"].includes(url.protocol)) return "";
+    if (url.username || url.password) return "";
+    return normalized;
+  } catch {
+    return "";
+  }
+}
+
+export const API_BASE_URL = normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_BASE_URL ?? "");
 
 export function buildApiUrl(path: string, params?: Record<string, string | number | undefined | null>): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;

@@ -4,18 +4,32 @@ Revision ID: 0010_watchlist_personalization
 Revises: 0009_step10_evaluation_qa
 Create Date: 2026-06-05
 """
+
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0010_watchlist_personalization"
 down_revision: str | None = "0009_step10_evaluation_qa"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-watchlist_match_mode = sa.Enum("exact", "alias", "semantic", "source", "entity_graph", "topic_keyword", name="watchlist_match_mode", native_enum=False, create_constraint=True)
-watchlist_matched_object_type = sa.Enum("event", "claim", "evidence", "entity", "source", name="watchlist_matched_object_type", native_enum=False, create_constraint=True)
+watchlist_match_mode = sa.Enum(
+    "exact",
+    "alias",
+    "semantic",
+    "source",
+    "entity_graph",
+    "topic_keyword",
+    name="watchlist_match_mode",
+    native_enum=False,
+    create_constraint=True,
+)
+watchlist_matched_object_type = sa.Enum(
+    "event", "claim", "evidence", "entity", "source", name="watchlist_matched_object_type", native_enum=False, create_constraint=True
+)
 watchlist_target_type = sa.Enum(
     "entity",
     "company",

@@ -86,7 +86,8 @@ def evaluate_candidate_merge_into_event(db: Session, candidate: EventCandidate, 
 
     has_community = any(item.raw_item.source_type in COMMUNITY_SOURCE_TYPES for item in candidate.items if item.raw_item)
     has_official_fact = any(
-        evidence.source and evidence.source.source_type in {SourceType.official, SourceType.company, SourceType.government}
+        evidence.source
+        and evidence.source.source_type in {SourceType.official, SourceType.company, SourceType.government}
         and evidence.support_type in {SupportType.primary_evidence, SupportType.supports}
         for claim in event.claims
         for evidence in claim.evidence_items

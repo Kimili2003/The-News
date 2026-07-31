@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { TopicGraphEdge, TopicGraphNode, TopicGraphView } from "@/types/intelligence";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { TopicGraphNode, TopicGraphView } from "@/types/intelligence";
 
 /**
  * Interactive force-directed evidence graph.
@@ -83,14 +83,34 @@ export function ForceGraph({
   onNodeClick?: (n: TopicGraphNode) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const graphId = `force-graph-${useId().replaceAll(":", "")}`;
+  const instructionsId = `${graphId}-instructions`;
   const [width, setWidth] = useState(900);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
   useEffect(() => {
-    function measure() {
-      if (containerRef.current) setWidth(containerRef.current.clientWidth);
-    }
+    const element = containerRef.current;
+    if (!element) return;
+    const measure = () => setWidth(Math.max(280, element.clientWidth));
     measure();
+
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+      return () => observer.disconnect();
+    }
+
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
   }, []);
 
   // Build the simulation state once per graph identity.
@@ -98,8 +118,8 @@ export function ForceGraph({
   // always available via the /graph endpoint; here we sample the most
   // meaningful nodes (topic + events + claims + evidence + sources + a
   // handful of entities/gaps) for visualization.
-  const MAX_NODES = 250;
   const initial = useMemo(() => {
+    const maxNodes = width < 640 ? 100 : 160;
     const priority: Record<string, number> = {
       topic: 0,
       event: 1,
@@ -113,7 +133,7 @@ export function ForceGraph({
     const sortedNodes = [...graph.nodes].sort(
       (a, b) => (priority[a.type] ?? 99) - (priority[b.type] ?? 99)
     );
-    const picked = sortedNodes.slice(0, MAX_NODES);
+    const picked = sortedNodes.slice(0, maxNodes);
     const pickedIds = new Set(picked.map((n) => n.id));
     const nodes: SimNode[] = picked.map((n, i) => {
       const angle = (i / Math.max(1, picked.length)) * Math.PI * 2;
@@ -136,8 +156,7 @@ export function ForceGraph({
       .filter((e) => pickedIds.has(e.source) && pickedIds.has(e.target))
       .map((e) => ({ id: e.id, source: e.source, target: e.target, type: e.type }));
     return { nodes, edges, hidden: graph.nodes.length - picked.length };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph]);
+  }, [graph, height, width]);
 
   const [nodes, setNodes] = useState<SimNode[]>(initial.nodes);
   const edges = initial.edges;
@@ -149,6 +168,8 @@ export function ForceGraph({
   const [pan, setPan] = useState({ x: 0, y: 0 });
 
   const draggingNode = useRef<string | null>(null);
+  const pointerMoved = useRef(false);
+  const pointerStart = useRef({ x: 0, y: 0 });
   const dragOffset = useRef({ x: 0, y: 0 });
   const panning = useRef(false);
   const panStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
@@ -164,7 +185,7 @@ export function ForceGraph({
   useEffect(() => {
     let raf = 0;
     let iterations = 0;
-    const MAX_ITERS = 400;
+    const maxIterations = reducedMotion ? 1 : 280;
 
     const tick = () => {
       iterations++;
@@ -254,14 +275,14 @@ export function ForceGraph({
 
       setNodes([...arr]);
 
-      if (iterations < MAX_ITERS) {
+      if (iterations < maxIterations) {
         raf = requestAnimationFrame(tick);
       }
     };
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [edges, width, height]);
+  }, [edges, height, reducedMotion, width]);
 
   // Wheel zoom
   function onWheel(e: React.WheelEvent<SVGSVGElement>) {
@@ -282,7 +303,10 @@ export function ForceGraph({
     };
   }
 
-  function onMouseDown(e: React.MouseEvent<SVGElement>, id: string | null) {
+  function onPointerDown(e: React.PointerEvent<SVGElement>, id: string | null) {
+    pointerMoved.current = false;
+    pointerStart.current = { x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     if (id) {
       const node = nodesRef.current.find((n) => n.id === id);
       if (!node) return;
@@ -297,7 +321,13 @@ export function ForceGraph({
     }
   }
 
-  function onMouseMove(e: React.MouseEvent<SVGElement>) {
+  function onPointerMove(e: React.PointerEvent<SVGElement>) {
+    if (
+      Math.abs(e.clientX - pointerStart.current.x) > 3 ||
+      Math.abs(e.clientY - pointerStart.current.y) > 3
+    ) {
+      pointerMoved.current = true;
+    }
     if (draggingNode.current) {
       const id = draggingNode.current;
       const node = nodesRef.current.find((n) => n.id === id);
@@ -316,7 +346,10 @@ export function ForceGraph({
     }
   }
 
-  function onMouseUp() {
+  function onPointerUp(e?: React.PointerEvent<SVGElement>) {
+    if (e?.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     draggingNode.current = null;
     panning.current = false;
     // Leave fx/fy set so the node stays where the user left it.
@@ -335,26 +368,32 @@ export function ForceGraph({
 
   return (
     <div ref={containerRef} className="force-graph">
-      <div className="force-toolbar">
-        <button onClick={() => setZoom((z) => Math.min(3, z * 1.2))} aria-label="Zoom in">+</button>
-        <button onClick={() => setZoom((z) => Math.max(0.35, z * 0.83))} aria-label="Zoom out">−</button>
-        <button onClick={onResetView}>Reset</button>
-        <span className="small muted">
-          Drag a node · scroll to zoom · drag empty space to pan
+      <div className="force-toolbar" role="toolbar" aria-label="Evidence graph controls">
+        <button aria-controls={graphId} aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(3, z * 1.2))} type="button">+</button>
+        <button aria-controls={graphId} aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.35, z * 0.83))} type="button">−</button>
+        <button aria-controls={graphId} onClick={onResetView} type="button">Reset</button>
+        <output className="force-zoom" aria-live="polite">
+          {Math.round(zoom * 100)}%
+        </output>
+        <span className="small muted force-instructions" id={instructionsId}>
+          Drag a node · scroll to zoom · drag empty space to pan · Tab and Enter select nodes
           {initial.hidden > 0 ? <>  · <strong>{nodes.length} of {nodes.length + initial.hidden} nodes shown</strong></> : null}
         </span>
       </div>
       <svg
+        aria-describedby={instructionsId}
+        aria-label="Interactive evidence graph"
+        id={graphId}
         width="100%"
         height={height}
-        onMouseDown={(e) => onMouseDown(e, null)}
-        onMouseMove={onMouseMove}
-        onMouseUp={onMouseUp}
-        onMouseLeave={onMouseUp}
+        onPointerDown={(event) => onPointerDown(event, null)}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
         onWheel={onWheel}
-        role="img"
-        aria-label="Interactive evidence graph"
+        role="group"
       >
+        <title>Interactive evidence graph</title>
         <defs>
           <marker id="fg-arrowhead" markerHeight="6" markerWidth="6" orient="auto" refX="6" refY="3">
             <path d="M0,0 L0,6 L6,3 z" fill="#94a3b8" />
@@ -385,17 +424,27 @@ export function ForceGraph({
             <g
               key={n.id}
               transform={`translate(${n.x},${n.y})`}
-              onMouseDown={(ev) => {
-                ev.stopPropagation();
-                onMouseDown(ev as any, n.id);
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                onPointerDown(event, n.id);
               }}
-              onClick={(ev) => {
-                ev.stopPropagation();
-                if (!draggingNode.current && onNodeClick) {
+              onClick={(event) => {
+                event.stopPropagation();
+                if (!pointerMoved.current && onNodeClick) {
                   const orig = graph.nodes.find((g) => g.id === n.id);
                   if (orig) onNodeClick(orig);
                 }
+                pointerMoved.current = false;
               }}
+              onKeyDown={(ev) => {
+                if (!onNodeClick || (ev.key !== "Enter" && ev.key !== " ")) return;
+                ev.preventDefault();
+                const orig = graph.nodes.find((g) => g.id === n.id);
+                if (orig) onNodeClick(orig);
+              }}
+              aria-label={`${n.type.replaceAll("_", " ")}: ${n.label}`}
+              role={onNodeClick ? "button" : undefined}
+              tabIndex={onNodeClick ? 0 : undefined}
               style={{ cursor: "grab" }}
             >
               <circle r={n.r} fill={NODE_COLOR[n.type] ?? "#94a3b8"} opacity={0.92} stroke="white" strokeWidth={1.5} />

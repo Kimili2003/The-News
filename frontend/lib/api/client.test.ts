@@ -1,4 +1,4 @@
-import { ApiError, buildApiUrl, fetchJson } from "./client";
+import { ApiError, buildApiUrl, fetchJson, normalizeApiBaseUrl } from "./client";
 
 describe("API client", () => {
   afterEach(() => {
@@ -12,6 +12,19 @@ describe("API client", () => {
     expect(url).toContain("status=confirmed");
     expect(url).toContain("minConfidence=80");
     expect(url).not.toContain("empty=");
+  });
+
+  it("normalizes absolute API bases without duplicating the API prefix", () => {
+    expect(normalizeApiBaseUrl("https://example.test/api/")).toBe("https://example.test");
+    expect(new URL("/api/events", normalizeApiBaseUrl("https://example.test/api")).toString()).toBe(
+      "https://example.test/api/events"
+    );
+  });
+
+  it("rejects unsafe or malformed API base URLs", () => {
+    expect(normalizeApiBaseUrl("javascript:alert(1)")).toBe("");
+    expect(normalizeApiBaseUrl("https://user:secret@example.test")).toBe("");
+    expect(normalizeApiBaseUrl("example.test")).toBe("");
   });
 
   it("throws a structured error for 404 responses", async () => {
@@ -46,4 +59,3 @@ describe("API client", () => {
     });
   });
 });
-

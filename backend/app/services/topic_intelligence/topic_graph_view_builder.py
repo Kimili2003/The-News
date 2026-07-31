@@ -1,11 +1,8 @@
 from app.api.serializers import number
 from app.models import (
     Claim,
-    ClaimEntity,
     CommunitySignal,
-    EventEntity,
     Evidence,
-    EvidenceGap,
     SourceRelationship,
     SupportType,
     TopicGraphView,
@@ -48,11 +45,24 @@ def build_graph_view(topic_run: TopicRun, *, graph_build_run_id=None) -> TopicGr
         )
         add_edge(f"topic-event:{event.id}", "topic_has_event", topic_node, event_node, confidence=number(link.relevance_score))
         for entity_link in event.event_entities:
-            entity_node = add_node(f"entity:{entity_link.entity_id}", "entity", entity_link.entity.name, ref_id=str(entity_link.entity_id), status=entity_link.entity.entity_type)
+            entity_node = add_node(
+                f"entity:{entity_link.entity_id}",
+                "entity",
+                entity_link.entity.name,
+                ref_id=str(entity_link.entity_id),
+                status=entity_link.entity.entity_type,
+            )
             add_edge(f"event-entity:{event.id}:{entity_link.entity_id}", "event_involves_entity", event_node, entity_node)
         for signal in event.community_signals:
             signal_node = _community_signal_node(add_node, signal)
-            add_edge(f"event-signal:{event.id}:{signal.id}", "event_has_community_signal", event_node, signal_node, confidence=number(signal.credibility_score), support_type="community_signal")
+            add_edge(
+                f"event-signal:{event.id}:{signal.id}",
+                "event_has_community_signal",
+                event_node,
+                signal_node,
+                confidence=number(signal.credibility_score),
+                support_type="community_signal",
+            )
 
     for link in topic_run.claims:
         claim: Claim = link.claim
@@ -68,8 +78,18 @@ def build_graph_view(topic_run: TopicRun, *, graph_build_run_id=None) -> TopicGr
             status=claim.status.value,
         )
         add_edge(f"topic-claim:{claim.id}", "topic_has_claim", topic_node, claim_node, confidence=number(link.relevance_score))
-        event_node = add_node(f"event:{claim.event.id}", "event", claim.event.title, ref_id=str(claim.event_id), confidence_score=number(claim.event.confidence_score), signal_score=number(claim.event.signal_score), status=claim.event.status.value)
-        add_edge(f"event-claim:{claim.event_id}:{claim.id}", "event_has_claim", event_node, claim_node, confidence=number(claim.confidence_score))
+        event_node = add_node(
+            f"event:{claim.event.id}",
+            "event",
+            claim.event.title,
+            ref_id=str(claim.event_id),
+            confidence_score=number(claim.event.confidence_score),
+            signal_score=number(claim.event.signal_score),
+            status=claim.event.status.value,
+        )
+        add_edge(
+            f"event-claim:{claim.event_id}:{claim.id}", "event_has_claim", event_node, claim_node, confidence=number(claim.confidence_score)
+        )
         for evidence in claim.evidence_items:
             if not evidence_lineage_allowed(evidence):
                 continue
@@ -80,18 +100,44 @@ def build_graph_view(topic_run: TopicRun, *, graph_build_run_id=None) -> TopicGr
                 SupportType.contradicts: "claim_contradicted_by_evidence",
                 SupportType.mentions: "claim_mentioned_by_evidence",
             }.get(evidence.support_type, "claim_contextualized_by_evidence")
-            add_edge(f"claim-evidence:{claim.id}:{evidence.id}", edge_type, claim_node, evidence_node, support_type=evidence.support_type.value, confidence=number(evidence.source_reliability_score))
+            add_edge(
+                f"claim-evidence:{claim.id}:{evidence.id}",
+                edge_type,
+                claim_node,
+                evidence_node,
+                support_type=evidence.support_type.value,
+                confidence=number(evidence.source_reliability_score),
+            )
             source_node = _source_node(add_node, evidence.source)
-            add_edge(f"evidence-source:{evidence.id}:{evidence.source_id}", "evidence_from_source", evidence_node, source_node, confidence=number(evidence.source_reliability_score))
+            add_edge(
+                f"evidence-source:{evidence.id}:{evidence.source_id}",
+                "evidence_from_source",
+                evidence_node,
+                source_node,
+                confidence=number(evidence.source_reliability_score),
+            )
         # Cap evidence_gaps shown in the graph view per claim. The full set
         # remains accessible via the report and via the DB; we only sample for
         # the visualization so the force layout stays interactive (1000+ gap
         # nodes locks up the browser).
         for gap in list(claim.evidence_gaps)[:2]:
-            gap_node = add_node(f"evidence_gap:{gap.id}", "evidence_gap", gap.description, ref_id=str(gap.id), status=gap.status.value, severity=gap.severity.value)
+            gap_node = add_node(
+                f"evidence_gap:{gap.id}",
+                "evidence_gap",
+                gap.description,
+                ref_id=str(gap.id),
+                status=gap.status.value,
+                severity=gap.severity.value,
+            )
             add_edge(f"claim-gap:{claim.id}:{gap.id}", "claim_has_evidence_gap", claim_node, gap_node)
         for entity_link in claim.claim_entities:
-            entity_node = add_node(f"entity:{entity_link.entity_id}", "entity", entity_link.entity.name, ref_id=str(entity_link.entity_id), status=entity_link.entity.entity_type)
+            entity_node = add_node(
+                f"entity:{entity_link.entity_id}",
+                "entity",
+                entity_link.entity.name,
+                ref_id=str(entity_link.entity_id),
+                status=entity_link.entity.entity_type,
+            )
             add_edge(f"claim-entity:{claim.id}:{entity_link.entity_id}", "claim_mentions_entity", claim_node, entity_node)
 
     source_ids = {node["ref_id"] for node in nodes.values() if node["type"] == "source"}

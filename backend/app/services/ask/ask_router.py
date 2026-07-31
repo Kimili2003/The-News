@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import api_error
 from app.core.config import get_settings
 from app.services.ask.answer_generator import generate_answer
-from app.services.ask.ask_schemas import AskAnswer, AskRequest, ClassifiedQuestion, DirectAnswerMode, SUPPORTED_QUERY_TYPES
+from app.services.ask.ask_schemas import SUPPORTED_QUERY_TYPES, AskAnswer, AskRequest, ClassifiedQuestion, DirectAnswerMode
 from app.services.ask.ask_trace_logger import fail_ask_run, finish_ask_run, log_context_limitations, log_validation_results, start_ask_run
 from app.services.ask.citation_validator import validate_citations
 from app.services.ask.evidence_context_builder import build_evidence_context
@@ -18,9 +18,19 @@ from app.services.personalization.personalization_filters import apply_watchlist
 def answer_question(db: Session, request: AskRequest) -> AskAnswer:
     settings = get_settings()
     if settings.is_staging_or_production and not settings.real_ask_enabled:
-        raise api_error(403, "REAL_ASK_DISABLED", "Set REAL_ASK_ENABLED=true before using Ask in this environment.", {"requiredFlag": "REAL_ASK_ENABLED"})
+        raise api_error(
+            403,
+            "REAL_ASK_DISABLED",
+            "Set REAL_ASK_ENABLED=true before using Ask in this environment.",
+            {"requiredFlag": "REAL_ASK_ENABLED"},
+        )
     classification = classify_question(request.question)
-    run = start_ask_run(db, request.question, classification.queryType, {"classificationReason": classification.reason, "filters": request.filters.model_dump(mode="json")})
+    run = start_ask_run(
+        db,
+        request.question,
+        classification.queryType,
+        {"classificationReason": classification.reason, "filters": request.filters.model_dump(mode="json")},
+    )
     try:
         if not classification.supported or classification.queryType not in SUPPORTED_QUERY_TYPES:
             answer = _unsupported_answer(classification)

@@ -11,7 +11,10 @@ def review_payload_for_evidence_link(raw_item: RawItem, claim: ClaimCandidate, c
     else:
         support_note = "Candidate support classification requires human review."
 
-    if raw_item.source_type in {SourceType.forum, SourceType.social} and classification.supportType in {SupportType.supports, SupportType.primary_evidence}:
+    if raw_item.source_type in {SourceType.forum, SourceType.social} and classification.supportType in {
+        SupportType.supports,
+        SupportType.primary_evidence,
+    }:
         raise ExtractionValidationError(
             "COMMUNITY_EVIDENCE_NOT_FACT_SUPPORT",
             "Community evidence may support signal/discussion only and cannot be direct fact support.",
